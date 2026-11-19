@@ -86,6 +86,36 @@ test('a Main Bot is told to hand work to the team and when to do it itself', (t)
   assert.equal(prompt('worker').includes('Hand work to the team'), false)
 })
 
+// Production: the Main Bot ran 223 of its 368 shell commands in other Bots' folders,
+// edited their scripts, slept on their processes, and relayed their reports line by line.
+test('a Main Bot leaves handed-on work to its Bot, does not wait, and relays only what the user needs', (t) => {
+  const { ctx, prompt } = start()
+  t.after(() => ctx.dispose())
+  const rules = [
+    /- Once you hand work to a Bot, it is that Bot's: do not redo it, check it step by step, or fix its files and scripts yourself\./,
+    /- Do not wait for Bots or jobs: .*Never sleep, poll a process, or loop until something finishes/,
+    /- When a Bot reports back, pick out what the user can use or must decide .*do not pass on its report or shorten it point by point/,
+  ]
+  for (const rule of rules) {
+    assert.match(prompt('main'), rule)
+    assert.doesNotMatch(prompt('worker'), rule)
+  }
+})
+
+test('every Bot answers a request with where it stands, asks only what matters, and keeps a stop', (t) => {
+  const { ctx, prompt } = start()
+  t.after(() => ctx.dispose())
+  const rules = [
+    'start with one line that says where it stands: "Done:" and the result, "Blocked:" and the one thing you need, or "Question for the user:"',
+    'never present a draft as done',
+    '- Ask only about a choice that changes what the user gets and that they have not settled.',
+    'that holds for that work until they lift it, also after other messages and when your conversation is condensed or moves on',
+  ]
+  for (const id of ['main', 'worker']) {
+    for (const rule of rules) assert.equal(prompt(id).split(rule).length - 1, 1, rule)
+  }
+})
+
 // Bots hold the user's keys and talk to colleagues on Feishu: the red lines come after
 // the Bot's own instructions and say they rank above them.
 test('every Bot gets the safety rules once, after its own instructions', (t) => {
