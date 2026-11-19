@@ -166,6 +166,22 @@ test('a trim that leaves the part past the line goes on to the steward', async (
   assert.equal(bench.requests.length, 1)
 })
 
+// The pruner's trimmed results replace the old ones in the log, and DSH refuses such a
+// replacement outside an open turn: a part trimmed while idle failed to open after a
+// restart (production, 2026-11-19).
+test('an idle part past the check line is not trimmed: that waits for a step of a turn', async (t) => {
+  const { ctx, bench, stop } = start()
+  t.after(stop)
+  const session = { id: 'b2', seq: 2, requestHeader: () => ({ config: { provider: 'deepseek', model: 'v4' } }), deriveMessages: () => [], toolHistory: () => [], surface: { nodes: [] } }
+  bench.tokens = 95_000
+  bench.prunedTo = 30_000
+  bench.respond = () => '{"action":"compact"}'
+  const agent = { id: 'b2', session, status: 'idle', runMaintenance: async task => task() }
+  for (const listener of ctx.listeners.get('agent/status') ?? []) listener({ agent, status: 'idle' })
+  await new Promise(resolve => setTimeout(resolve, 200))
+  assert.equal(bench.prunes, 0)
+})
+
 test('an image in a Bot chat is read for that chat, and the chat gets the reading', async (t) => {
   const { ctx, bench, stop } = start()
   t.after(stop)
