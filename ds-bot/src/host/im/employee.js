@@ -28,18 +28,38 @@ const DIRECT_SETTLE_MS = 2500
 const DIRECT_SETTLE_MAX_MS = 8000
 const GROUP_SETTLE_MS = 5000
 const GROUP_SETTLE_MAX_MS = 15_000
-// Several messages go out the way a person types them: one after another, the pause
-// before each growing with its length. They are for a few short lines: one longer than
-// BUBBLE_MAX, or more than BUBBLES_TOTAL_MAX in all, makes a wall of bubbles, so they
-// go out as one message.
-const MESSAGES_MAX = 3
-const BUBBLE_MAX = 80
-const BUBBLES_TOTAL_MAX = 200
-// A chat message is for what the person needs now, so it has a hard size, counted in
-// words the way Chinese is segmented (links count too). An acknowledgement is one short
-// line. Longer content goes as a file or a Feishu document.
+// A reply is written as one text with at most one break in it, and goes out as two
+// messages the way a person types them: one after another, the pause before the second
+// growing with its length. The break is "|||", or without one the "；" nearest the
+// middle; outside code. A chat message is for what the person needs now, so a send has a
+// hard size, counted in words the way Chinese is segmented (links count too): one
+// message, or two that together still read as one short reply. An acknowledgement is one
+// short line and is never split. Longer content goes as a file or a Feishu document.
+const BREAK = '|||'
+const SEMICOLON = '；'
+const MESSAGES_MAX = 2
 const IM_WORDS = 100
+const IM_WORDS_TWO = 150
 const ACK_WORDS = 30
+const CODE = /```[\s\S]*?(?:```|$)|`[^`\n]*`/g
+// The messages a reply goes out as, or a string saying why it cannot.
+export const splitAtBreak = (text) => {
+  if (text.includes(BREAK)) {
+    const parts = text.split(BREAK).map(part => part.trim()).filter(Boolean)
+    if (parts.length > MESSAGES_MAX) return `Not sent: a reply is at most ${MESSAGES_MAX} messages, so mark one break with ${BREAK}, and this has ${parts.length} parts. Keep what they need in one or two and drop the rest.`
+    return parts
+  }
+  const code = [...text.matchAll(CODE)].map(match => [match.index, match.index + match[0].length])
+  let best
+  for (let at = text.indexOf(SEMICOLON); at !== -1; at = text.indexOf(SEMICOLON, at + 1)) {
+    if (code.some(([from, to]) => at >= from && at < to)) continue
+    const parts = [text.slice(0, at).trim(), text.slice(at + 1).trim()]
+    if (parts.some(part => part === '')) continue
+    const gap = Math.abs(wordCount(parts[0]) - wordCount(parts[1]))
+    if (best === undefined || gap < best.gap) best = { parts, gap }
+  }
+  return best?.parts ?? [text]
+}
 // Why a message goes out. Progress is not one: it stays in the Bot's own chat.
 const PURPOSES = {
   acknowledge: 'you took their request and are on it: one short line naming what you will do',
@@ -59,7 +79,7 @@ export const wordCount = (text) => {
 // reminds it that every further message costs them attention.
 const STREAK_NOTE_AT = 3
 // Kept at the end of the context, where a long conversation does not bury it.
-const STYLE_NOTE = 'On Feishu, lead with the answer or what they must do, in one message of a sentence or two; leave out how you got there and your work with other Bots.'
+const STYLE_NOTE = 'On Feishu, lead with the answer or what they must do, in a sentence or two; mark a break with ||| to send it as two messages; leave out how you got there and your work with other Bots.'
 // Feishu's "Get" reaction, shown as 了解.
 const ACK_EMOJI = 'Get'
 // A request with no message, file or reaction from the Bot this long after it came in
@@ -852,16 +872,15 @@ export function installEmployee(rt, { connections, handleOf, inboxOf, saveInbox,
 
   addTool(defineTool({
     name: 'feishu_send_message',
-    description: `Send a message in a Feishu chat, as yourself. This is the only way anything you write reaches Feishu. Markdown works. Name its purpose: ${Object.keys(PURPOSES).join(', ')}; there is none for progress or plans, which stay with you. A message is at most ${IM_WORDS} words (Chinese counts by words, links too), an acknowledgement at most ${ACK_WORDS}; longer content goes in a file with feishu_send_file. Say what you have in one message: the answer or what they must do first, then only what they need; a short list when there are several items. Pass messages only for two or three separate short lines, the way people type them; they go out one after another with a typing pause (at most ${MESSAGES_MAX}). A line over ${BUBBLE_MAX} characters, or more than ${BUBBLES_TOTAL_MAX} in all, and they go out as one message. Mention people by their open id (ou_…) so they are notified. Usually send without reply_to, the way people chat. Quote the message you answer with reply_to when it is no longer the newest message in the chat: someone wrote after it, you already answered something else after it, or two or more requests are open at once. A reply without a quote that would be unclear is held back once with the open requests. A reply to your message, or in a thread you reply in, reaches you without an @mention.
+    description: `Send a message in a Feishu chat, as yourself. This is the only way anything you write reaches Feishu. Markdown works. Name its purpose: ${Object.keys(PURPOSES).join(', ')}; there is none for progress or plans, which stay with you. Write your reply as one text, one sentence for each thing you say. When it says more than one thing, mark the break with ${BREAK} (or end the first part with ${SEMICOLON}): it goes out as two messages, one after another with a typing pause, the way people type. Use one break at most, so a reply is at most ${MESSAGES_MAX} messages. Without a break a message is at most ${IM_WORDS} words; with one, the two parts together at most ${IM_WORDS_TWO} and each at most ${IM_WORDS} (Chinese counts by words, links too). An acknowledgement is one line of at most ${ACK_WORDS} words and is never split. Longer content goes in a file with feishu_send_file. Lead with the answer or what they must do first, then only what they need; a short list when there are several items. Mention people by their open id (ou_…) so they are notified. Usually send without reply_to, the way people chat. Quote the message you answer with reply_to when it is no longer the newest message in the chat: someone wrote after it, you already answered something else after it, or two or more requests are open at once. A reply without a quote that would be unclear is held back once with the open requests. A reply to your message, or in a thread you reply in, reaches you without an @mention.
 
-How to talk at work: every message costs the person's attention, so send one only when they get something from it: an answer, a result they can use now, a decision or something only they can give you, or that you cannot do it and why. Stay quiet while you work: no progress updates, plans or "still on it". Keep chat messages to a sentence or two, in the language they wrote in, like a colleague: say what they can now use or must do, and leave out how you did it (tools, file paths, commands, test counts, the checks you ran) unless they ask. Do not tell them how you work with other Bots (what you asked them, how they answered, that you checked or corrected them) and do not judge them; give the result. Do not tell them again something you already told them. Before you send, ask of every clause: without it, would they still understand the result or know what to do? If so, drop it. Fewer full stops is not fewer words: never pack several details into one long sentence or a chain of semicolons.
+How to talk at work: every message costs the person's attention, so send one only when they get something from it: an answer, a result they can use now, a decision or something only they can give you, or that you cannot do it and why. Stay quiet while you work: no progress updates, plans or "still on it". Keep chat messages to a sentence or two, in the language they wrote in, like a colleague: say what they can now use or must do, and leave out how you did it (tools, file paths, commands, test counts, the checks you ran) unless they ask. Do not tell them how you work with other Bots (what you asked them, how they answered, that you checked or corrected them) and do not judge them; give the result. Do not tell them again something you already told them. Before you send, ask of every clause: without it, would they still understand the result or know what to do? If so, drop it. Fewer full stops is not fewer words: never pack several details into one long sentence.
 
-Example, for the format only (never claim facts from it). Bad: "我核了一遍数字：356÷447=79.64%，和明细一致；BAS 一开始用的旧口径，我让它改了三次；压缩包里 1 个 xlsx、113 行、25 列。" Good: "周报和整改明细都发你了，数字已核对，可以直接用。"`,
+Example, for the format only (never claim facts from it). Bad: "我核了一遍数字：356÷447=79.64%，和明细一致，BAS 一开始用的旧口径，我让它改了三次，压缩包里 1 个 xlsx、113 行、25 列。" Good: "周报和整改明细都发你了，可以直接用|||IPS 那条要不要排进本周，你定一下。"`,
     parameters: {
       chat: { type: 'string', required: true, description: 'The chat id (oc_…), or a person\'s open id (ou_…) to message them directly' },
       purpose: { type: 'string', required: true, enum: Object.keys(PURPOSES), description: `Why this message goes out: ${Object.entries(PURPOSES).map(([name, what]) => `${name}: ${what}`).join('; ')}` },
-      text: { type: 'string', description: 'What to say, as one message' },
-      messages: { type: 'array', items: { type: 'string' }, description: 'Or what to say as several short messages, in order' },
+      text: { type: 'string', required: true, description: `What to say; mark one break with ${BREAK} to send it as two messages` },
       reply_to: { type: 'string', description: 'The message id (om_…) you answer, when it is no longer the newest message in the chat or two or more requests are open; only the first message quotes it' },
       mention: { type: 'string', description: 'Open ids (ou_…) to @mention in the first message, separated by commas, or "all" for everyone in the group' },
     },
@@ -872,23 +891,23 @@ Example, for the format only (never claim facts from it). Bad: "我核了一遍�
       const conn = pickConn(selfOf(exec), to)
       if (conn === undefined) return NOT_EMPLOYEE
       const text = typeof args.text === 'string' ? args.text.trim() : ''
-      const listed = Array.isArray(args.messages) ? args.messages.map(item => String(item ?? '').trim()).filter(Boolean) : []
-      if (text !== '' && listed.length > 0) return 'Pass text or messages, not both.'
-      let parts = listed.length > 0 ? listed : [text].filter(Boolean)
+      const acknowledge = args.purpose === 'acknowledge'
+      const split = acknowledge ? [text.split(BREAK).map(part => part.trim()).filter(Boolean).join(' ')] : splitAtBreak(text)
+      if (typeof split === 'string') return split
+      const parts = split.filter(Boolean)
       if (to === '' || parts.length === 0) return 'Name the chat and what to send.'
       const total = parts.reduce((sum, part) => sum + part.length, 0)
       if (total > SEND_MAX) return `This is ${total} characters; send at most ${SEND_MAX} at a time.`
-      const words = wordCount(parts.join('\n'))
-      const acknowledge = args.purpose === 'acknowledge'
-      if (words > (acknowledge ? ACK_WORDS : IM_WORDS)) {
-        return acknowledge
-          ? `Not sent: an acknowledgement is one short line, at most ${ACK_WORDS} words, and this is ${words}. Name what you will do, nothing more.`
-          : `Not sent: this is ${words} words, and a chat message is at most ${IM_WORDS} (Chinese counts by words, links count too). Rewrite it as the result or the one thing they must do, and drop how you got there. Do not split it into several messages or pack it into long sentences. When they asked for the full text, write it to a file and send it with feishu_send_file.`
+      const counts = parts.map(wordCount)
+      const words = counts.reduce((sum, count) => sum + count, 0)
+      const shorter = `Rewrite it as the result or the one thing they must do, and drop how you got there; do not pack it into long sentences. When it says two things, mark the break with ${BREAK}. When they asked for the full text, write it to a file and send it with feishu_send_file.`
+      if (acknowledge) {
+        if (words > ACK_WORDS) return `Not sent: an acknowledgement is one short line, at most ${ACK_WORDS} words, and this is ${words}. Name what you will do, nothing more.`
+      } else if (counts.some(count => count > IM_WORDS)) {
+        return `Not sent: a message is at most ${IM_WORDS} words, and ${parts.length === 1 ? 'this one' : 'one of these'} is ${Math.max(...counts)} (Chinese counts by words, links count too). ${shorter}`
+      } else if (words > IM_WORDS_TWO) {
+        return `Not sent: two messages are at most ${IM_WORDS_TWO} words together, and these are ${words}. ${shorter}`
       }
-      const joined = parts.length > 1 && (parts.some(part => part.length > BUBBLE_MAX) || total > BUBBLES_TOTAL_MAX)
-      if (joined) parts = [parts.join('\n\n')]
-      // More messages than a person would send in a row join the last one.
-      if (parts.length > MESSAGES_MAX) parts = [...parts.slice(0, MESSAGES_MAX - 1), parts.slice(MESSAGES_MAX - 1).join('\n')]
       const replyTo = typeof args.reply_to === 'string' && args.reply_to.trim() !== '' ? args.reply_to.trim() : undefined
       const mentions = String(args.mention ?? '').split(',').map(part => part.trim()).filter(part => part === 'all' || /^ou_\w+$/.test(part))
       const chatKey = chatKeyOf(conn, to)
@@ -921,7 +940,6 @@ Example, for the format only (never claim facts from it). Bad: "我核了一遍�
       if (replyTo !== undefined) follow(conn, to, [replyTo])
       const sends = sendsSinceAsked(conn, chatKey)
       const notes = [
-        joined ? `Those lines were too long for separate messages, so they went out as one.` : '',
         sends >= STREAK_NOTE_AT ? `That is ${sends} sends in this chat since they last wrote to you. Send again only with a result they need or something only they can give; no progress updates.` : '',
       ].filter(Boolean).join(' ')
       const head = parts.length === 1
