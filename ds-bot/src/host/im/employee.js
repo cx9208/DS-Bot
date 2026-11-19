@@ -29,9 +29,17 @@ const DIRECT_SETTLE_MAX_MS = 8000
 const GROUP_SETTLE_MS = 5000
 const GROUP_SETTLE_MAX_MS = 15_000
 // Several messages go out the way a person types them: one after another, the pause
-// before each growing with its length.
-const MESSAGES_MAX = 5
-const GROUP_MESSAGES_MAX = 3
+// before each growing with its length. They are for a few short lines: one longer than
+// BUBBLE_MAX, or more than BUBBLES_TOTAL_MAX in all, makes a wall of bubbles, so they
+// go out as one message.
+const MESSAGES_MAX = 3
+const BUBBLE_MAX = 80
+const BUBBLES_TOTAL_MAX = 200
+// Sends in one chat since the person last wrote to the Bot, from which the send result
+// reminds it that every further message costs them attention.
+const STREAK_NOTE_AT = 3
+// Kept at the end of the context, where a long conversation does not bury it.
+const STYLE_NOTE = 'On Feishu, lead with the answer or what they must do, in one message of a sentence or two; leave out how you got there and your work with other Bots.'
 // Feishu's "Get" reaction, shown as 了解.
 const ACK_EMOJI = 'Get'
 // A request with no message, file or reaction from the Bot this long after it came in
@@ -178,6 +186,7 @@ export function installEmployee(rt, { connections, handleOf, inboxOf, saveInbox,
       'Read the chat with feishu_read_chat before you answer, and answer with feishu_send_message if an answer is needed. What you write here stays in DS Bot and does not reach Feishu.',
       'Respond on Feishu right after you read it, also when you are busy: answer it if you can; if you cannot answer right away, acknowledge it with feishu_acknowledge or one short line, and come back with the answer later.',
       'To ask anyone something, ask them on Feishu with feishu_send_message, not with ask_user.',
+      STYLE_NOTE,
     ].join('\n')
   }
   const steerNotice = ({ chatKey, triggers, unread }) =>
@@ -185,6 +194,7 @@ export function installEmployee(rt, { connections, handleOf, inboxOf, saveInbox,
   const busyNotice = entry => [
     notice(entry).split('\n')[0].replace(/\.$/, ' while you are working on something else.'),
     'Read it with feishu_read_chat now and respond before you go back to your work: answer it if it is quick; if not, acknowledge it with feishu_acknowledge or one short line, finish what you are doing, then come back with the answer.',
+    STYLE_NOTE,
   ].join('\n')
 
   // Bot session id → the chats its running turn has read: news there joins that turn.
@@ -264,7 +274,7 @@ export function installEmployee(rt, { connections, handleOf, inboxOf, saveInbox,
   const talkOf = (conn, chatKey, kind) => {
     const key = `${conn.id}\n${chatKey}`
     let held = talks.get(key)
-    if (held === undefined) talks.set(key, held = { kind, latest: undefined, asks: [], warned: undefined })
+    if (held === undefined) talks.set(key, held = { kind, latest: undefined, asks: [], warned: undefined, streak: 0 })
     if (kind !== undefined) held.kind = kind
     return held
   }
@@ -291,6 +301,12 @@ export function installEmployee(rt, { connections, handleOf, inboxOf, saveInbox,
       ? 'More than one request is open in this chat'
       : `The chat went on after the request${open.length > 1 ? 's' : ''}: ${talk.latest ? `#${talk.latest}` : 'another message'} is the newest message now`
     return `Not sent. ${why}, so a reply without a quote is unclear. Open requests: ${asks}. Send again with reply_to set to the message you answer. If you answer none of them, send the same again without reply_to.`
+  }
+  const sendsSinceAsked = (conn, chatKey) => {
+    const talk = chatKey === undefined ? undefined : talks.get(`${conn.id}\n${chatKey}`)
+    if (talk === undefined) return 0
+    talk.streak += 1
+    return talk.streak
   }
   const spoke = (conn, chatKey, ids, replyTo) => {
     const talk = chatKey === undefined ? undefined : talks.get(`${conn.id}\n${chatKey}`)
@@ -440,6 +456,7 @@ export function installEmployee(rt, { connections, handleOf, inboxOf, saveInbox,
     awaitResponse(conn, chatKey, kind, request)
     const talk = talkOf(conn, chatKey, kind)
     talk.asks = [...openAsks(talk), request].slice(-TRIGGERS_KEPT)
+    talk.streak = 0
     // What follows in this thread reaches the Bot without another @mention.
     if (kind === 'group') follow(conn, chatKey, [msg.messageId, msg.rootId])
     conn.chats ??= {}
@@ -815,9 +832,9 @@ export function installEmployee(rt, { connections, handleOf, inboxOf, saveInbox,
 
   addTool(defineTool({
     name: 'feishu_send_message',
-    description: `Send a message in a Feishu chat, as yourself. This is the only way anything you write reaches Feishu. Markdown works. In a conversation, say a few short things the way people type them: pass them as messages, and they go out one after another with a typing pause (at most ${MESSAGES_MAX}, ${GROUP_MESSAGES_MAX} in a group). Send a long answer, a list, steps or code as one text. Mention people by their open id (ou_…) so they are notified. Usually send without reply_to, the way people chat. Quote the message you answer with reply_to when it is no longer the newest message in the chat: someone wrote after it, you already answered something else after it, or two or more requests are open at once. A reply without a quote that would be unclear is held back once with the open requests. A reply to your message, or in a thread you reply in, reaches you without an @mention.
+    description: `Send a message in a Feishu chat, as yourself. This is the only way anything you write reaches Feishu. Markdown works. Say what you have in one message: the answer or what they must do first, then only what they need; a short list when there are several items. Pass messages only for two or three separate short lines, the way people type them; they go out one after another with a typing pause (at most ${MESSAGES_MAX}). A line over ${BUBBLE_MAX} characters, or more than ${BUBBLES_TOTAL_MAX} in all, and they go out as one message. Mention people by their open id (ou_…) so they are notified. Usually send without reply_to, the way people chat. Quote the message you answer with reply_to when it is no longer the newest message in the chat: someone wrote after it, you already answered something else after it, or two or more requests are open at once. A reply without a quote that would be unclear is held back once with the open requests. A reply to your message, or in a thread you reply in, reaches you without an @mention.
 
-How to talk at work: every message costs the person's attention, so send one only when they get something from it: an answer, a result they can use now, a decision or something only they can give you, or that you cannot do it and why. Stay quiet while you work: no progress updates, plans or "still on it". Keep chat messages to a sentence or two, in the language they wrote in, like a colleague: say what they can now use or must do, and leave out how you did it (tools, file paths, commands, test counts) unless they ask. Before you send, drop every part they could do without.`,
+How to talk at work: every message costs the person's attention, so send one only when they get something from it: an answer, a result they can use now, a decision or something only they can give you, or that you cannot do it and why. Stay quiet while you work: no progress updates, plans or "still on it". Keep chat messages to a sentence or two, in the language they wrote in, like a colleague: say what they can now use or must do, and leave out how you did it (tools, file paths, commands, test counts, the checks you ran) unless they ask. Do not tell them how you work with other Bots (what you asked them, how they answered, that you checked or corrected them) and do not judge them; give the result. Before you send, drop every part they could do without.`,
     parameters: {
       chat: { type: 'string', required: true, description: 'The chat id (oc_…), or a person\'s open id (ou_…) to message them directly' },
       text: { type: 'string', description: 'What to say, as one message' },
@@ -838,9 +855,10 @@ How to talk at work: every message costs the person's attention, so send one onl
       if (to === '' || parts.length === 0) return 'Name the chat and what to send.'
       const total = parts.reduce((sum, part) => sum + part.length, 0)
       if (total > SEND_MAX) return `This is ${total} characters; send at most ${SEND_MAX} at a time.`
+      const joined = parts.length > 1 && (parts.some(part => part.length > BUBBLE_MAX) || total > BUBBLES_TOTAL_MAX)
+      if (joined) parts = [parts.join('\n\n')]
       // More messages than a person would send in a row join the last one.
-      const cap = conn.chats?.[to]?.kind === 'group' ? GROUP_MESSAGES_MAX : MESSAGES_MAX
-      if (parts.length > cap) parts = [...parts.slice(0, cap - 1), parts.slice(cap - 1).join('\n')]
+      if (parts.length > MESSAGES_MAX) parts = [...parts.slice(0, MESSAGES_MAX - 1), parts.slice(MESSAGES_MAX - 1).join('\n')]
       const replyTo = typeof args.reply_to === 'string' && args.reply_to.trim() !== '' ? args.reply_to.trim() : undefined
       const mentions = String(args.mention ?? '').split(',').map(part => part.trim()).filter(part => part === 'all' || /^ou_\w+$/.test(part))
       const chatKey = chatKeyOf(conn, to)
@@ -871,8 +889,15 @@ How to talk at work: every message costs the person's attention, so send one onl
       respondedIn(conn, to)
       spoke(conn, chatKey, sent.filter(Boolean), replyTo)
       if (replyTo !== undefined) follow(conn, to, [replyTo])
-      if (parts.length === 1) return `Sent to ${to}${sent[0] ? ` as #${sent[0]}` : ''}.`
-      return `Sent ${parts.length} messages to ${to}${sent.some(Boolean) ? ` (${sent.filter(Boolean).map(id => `#${id}`).join(', ')})` : ''}.`
+      const sends = sendsSinceAsked(conn, chatKey)
+      const notes = [
+        joined ? `Those lines were too long for separate messages, so they went out as one.` : '',
+        sends >= STREAK_NOTE_AT ? `That is ${sends} sends in this chat since they last wrote to you. Send again only with a result they need or something only they can give; no progress updates.` : '',
+      ].filter(Boolean).join(' ')
+      const head = parts.length === 1
+        ? `Sent to ${to}${sent[0] ? ` as #${sent[0]}` : ''}.`
+        : `Sent ${parts.length} messages to ${to}${sent.some(Boolean) ? ` (${sent.filter(Boolean).map(id => `#${id}`).join(', ')})` : ''}.`
+      return notes === '' ? head : `${head} ${notes}`
     },
   }))
 

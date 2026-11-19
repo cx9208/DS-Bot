@@ -148,6 +148,7 @@ test('a direct message from a colleague puts a notice in the Bot chat, not the m
   assert.match(notice, /张三 sent you a direct message on Feishu \(chat oc_dm_zhang; 1 unread\)/)
   assert.match(notice, /feishu_read_chat/)
   assert.doesNotMatch(notice, /contract/, 'the Bot reads the chat itself')
+  assert.match(notice, /lead with the answer or what they must do, in one message of a sentence or two; leave out how you got there and your work with other Bots/)
   assert.equal(s.fake.sent.length, 0, 'no pairing request goes back to the colleague')
   assert.equal(s.conn().chats.oc_dm_zhang.title, 'direct message with 张三')
 })
@@ -571,6 +572,46 @@ test('feishu_send_message sends several short messages in order, quoting only wi
   ])
   assert.match(await s.tool('feishu_send_message')({ chat: 'oc_g1', text: 'a', messages: ['b'] }), /not both/)
   assert.match(await s.tool('feishu_send_message')({ chat: 'oc_g1', messages: [] }), /what to send/)
+})
+
+test('at most three messages go out in a row in a direct chat too', async (t) => {
+  const s = await start()
+  t.after(s.stop)
+  await s.tool('feishu_send_message')({ chat: 'oc_dm_zhang', messages: ['1', '2', '3', '4', '5'] })
+  assert.deepEqual(s.fake.posts.map(post => post.text), ['1', '2', '3\n4\n5'])
+})
+
+// Production: 85% of sends were 3–5 long bubbles, a wall of text in the chat.
+test('long lines passed as messages go out as one message, and the Bot is told', async (t) => {
+  const s = await start()
+  t.after(s.stop)
+  const long = '数字我独立核过：356÷447=79.64、15÷37=40.54、571÷684=83.48、91+22=113，且和 jobs 里未检出集合完全一致，没有重叠也没有遗漏，可以直接用'
+  const done = await s.tool('feishu_send_message')({ chat: 'oc_dm_zhang', messages: ['合并好了', long] })
+  assert.deepEqual(s.fake.posts.map(post => post.text), [`合并好了\n\n${long}`])
+  assert.match(done, /^Sent to oc_dm_zhang/)
+  assert.match(done, /went out as one/)
+  s.fake.posts.length = 0
+  const lines = Array.from({ length: 3 }, (_, index) => `第${index + 1}项：${'内容'.repeat(35)}`)
+  assert.ok(lines.every(line => line.length <= 80))
+  await s.tool('feishu_send_message')({ chat: 'oc_dm_zhang', messages: lines })
+  assert.equal(s.fake.posts.length, 1, 'more than 200 characters in all go as one')
+  s.fake.posts.length = 0
+  assert.doesNotMatch(await s.tool('feishu_send_message')({ chat: 'oc_dm_zhang', messages: ['收到', '我看一下'] }), /went out as one/)
+  assert.equal(s.fake.posts.length, 2)
+})
+
+// Production: 17 sends in a row with nothing new from the person.
+test('sending again and again with nothing new from the person gets a reminder in the result', async (t) => {
+  const s = await start()
+  t.after(s.stop)
+  await s.say(msg({ chat: group, mentioned: true }))
+  const send = text => s.tool('feishu_send_message')({ chat: 'oc_g1', text })
+  assert.doesNotMatch(await send('一'), /sends in this chat/)
+  assert.doesNotMatch(await send('二'), /sends in this chat/)
+  assert.match(await send('三'), /That is 3 sends in this chat since they last wrote to you/)
+  const again = msg({ chat: group, mentioned: true })
+  await s.say(again)
+  assert.doesNotMatch(await s.tool('feishu_send_message')({ chat: 'oc_g1', text: '好', reply_to: again.messageId }), /sends in this chat/)
 })
 
 test('a group gets at most three messages in a row; the rest join the last', async (t) => {
