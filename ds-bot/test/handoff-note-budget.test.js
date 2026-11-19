@@ -194,6 +194,7 @@ test('a cut-off note is asked again with a larger output budget, and the new not
   assert.equal(run.bot.sessionId, 's2', run.warnings.join(' | '))
   assert.deepEqual(run.requests.map(request => request.maxTokens), [8_192, 16_384])
   assert.match(run.requests[1].prompt, /shorter/)
+  assert.match(run.requests[0].prompt, /every stop or "wait for my OK" the user gave, with the work it covers, until they lifted it/)
   assert.match(run.packageText, /second-attempt/)
   assert.doesNotMatch(run.packageText, /OLD NOTE FROM PART 1/)
   assert.ok(run.warnings.some(line => /cut off at the output limit \(finish max-tokens, output 8192 tokens\)/.test(line)), run.warnings.join(' | '))

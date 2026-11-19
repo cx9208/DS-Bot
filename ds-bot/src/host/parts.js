@@ -491,7 +491,7 @@ export function install(rt) {
   // The note's sections, in order. A note without all of them is not used.
   const NOTE_SECTIONS = [
     ['Goals', 'the user\'s goals as they stand now, the first ones and the later ones; quote the user\'s exact words where they matter'],
-    ['Constraints and preferences', 'rules, limits, preferences, and corrections the user gave, faithfully; quote every "always" or "never" rule word for word'],
+    ['Constraints and preferences', 'rules, limits, preferences, and corrections the user gave, faithfully; quote every "always" or "never" rule word for word; every stop or "wait for my OK" the user gave, with the work it covers, until they lifted it'],
     ['Progress', 'three bullets: "Done:" what is finished and its result; "In progress:" what is under way and how far it got; "Blocked:" what waits, and on whom or what'],
     ['Decisions', 'what was decided and why; also what was rejected and why, so that nobody proposes it again'],
     ['Facts to keep', 'exact names, numbers, dates, links, paths, commands, and identifiers still needed; error messages word for word'],

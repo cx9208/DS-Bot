@@ -122,3 +122,7 @@ test('the checkpoint records unanswered requests as remaining, and does not answ
   assert.match(CHECKPOINT_PROMPT, /every request not yet answered in your replies above/)
   assert.match(CHECKPOINT_PROMPT, /The user never sees this summary, so do not do any of the remaining work in it/)
 })
+
+test('a checkpoint and a handoff note keep a stop the user gave until they lift it', () => {
+  assert.match(CHECKPOINT_PROMPT, /every stop or "wait for my OK" they gave that they have not lifted, with the work it covers/)
+})
