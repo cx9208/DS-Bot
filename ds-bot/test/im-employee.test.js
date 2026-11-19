@@ -7,6 +7,7 @@ import { test } from 'node:test'
 import { createRuntime } from '../index.js'
 import { fakeContext } from './fake-ctx.js'
 import { adapters } from '../src/host/im/platforms/index.js'
+import { wordCount } from '../src/host/im/employee.js'
 
 // A Feishu adapter stand-in: it records card sends and serves the OpenAPI calls a
 // digital employee makes from canned chats, people and messages.
@@ -210,7 +211,7 @@ test('the Bot speaks on Feishu only through feishu_send_message', async (t) => {
   s.emitEvent('a', 'assistant/message', { message: { content: [{ type: 'text', text: 'thinking out loud' }] } })
   await delay(10)
   assert.equal(s.fake.sent.length, 0)
-  const done = await s.tool('feishu_send_message')({ chat: 'oc_g1', text: '收到，我来看', reply_to: 'om_3', mention: 'ou_zhang, bogus, all' })
+  const done = await s.tool('feishu_send_message')({ purpose: 'answer', chat: 'oc_g1', text: '收到，我来看', reply_to: 'om_3', mention: 'ou_zhang, bogus, all' })
   assert.equal(done, 'Sent to oc_g1 as #om_sent.')
   assert.deepEqual(s.fake.posts, [{ to: 'oc_g1', text: '收到，我来看', replyTo: 'om_3', mentions: ['ou_zhang', 'all'] }])
 })
@@ -242,7 +243,7 @@ test('the Feishu tools are offered to the employee Bot only, and refuse anyone e
   assert.equal(s.rt.toolOffered('feishu_read_chat', 'a'), true)
   assert.equal(s.rt.toolOffered('feishu_read_chat', 'b'), false)
   assert.equal(s.rt.toolOffered('read_own_chat', 'b'), true)
-  assert.match(await s.tool('feishu_send_message')({ chat: 'oc_g1', text: 'x' }, 'b'), /not a Feishu digital employee/)
+  assert.match(await s.tool('feishu_send_message')({ purpose: 'answer', chat: 'oc_g1', text: 'x' }, 'b'), /not a Feishu digital employee/)
   await s.rt.imEndpoint('im-update', { id: s.conn().id, mode: 'channel' })
   assert.equal(s.rt.toolOffered('feishu_read_chat', 'a'), false)
   assert.equal(s.rt.imView().connections[0].mode, 'channel')
@@ -374,13 +375,13 @@ test('a message, a file or a reaction stops the reminder; a working Bot gets it 
   const s = await start({ ...QUICK, ackReminderMs: 80 })
   t.after(s.stop)
   await s.say(msg())
-  await s.tool('feishu_send_message')({ chat: 'oc_dm_zhang', text: '好的' })
+  await s.tool('feishu_send_message')({ purpose: 'answer', chat: 'oc_dm_zhang', text: '好的' })
   const asked = { ...msg({ chat: group, mentioned: true }), messageId: 'om_ask1' }
   await s.say(asked)
   assert.equal(await s.tool('feishu_acknowledge')({ message_id: 'om_ask1' }), 'Reacted 了解 to #om_ask1.')
   // A direct message answered by the person's open id counts too.
   await s.say(msg({ from: 'ou_li', chat: { key: 'oc_dm_li', kind: 'direct', title: '' } }))
-  await s.tool('feishu_send_message')({ chat: 'ou_li', text: '在的' })
+  await s.tool('feishu_send_message')({ purpose: 'answer', chat: 'ou_li', text: '在的' })
   await delay(100)
   assert.equal(s.prompts.length, 3, 'three notices, no reminder')
   s.emitEvent('a', 'turn/start', {})
@@ -396,7 +397,7 @@ test('a message, a file or a reaction stops the reminder; a working Bot gets it 
 test('a reply quotes its request once the chat went on after it', async (t) => {
   const s = await start()
   t.after(s.stop)
-  const send = s.tool('feishu_send_message')
+  const send = args => s.tool('feishu_send_message')({ purpose: 'answer', ...args })
   // In step: the request is the newest message, so no quote is needed.
   await s.say({ ...msg({ chat: group, mentioned: true }), messageId: 'om_a1' })
   assert.match(await send({ chat: 'oc_g1', text: '好的' }), /^Sent/)
@@ -419,7 +420,7 @@ test('a reply quotes its request once the chat went on after it', async (t) => {
 test('in a direct chat, a second answer after the first quotes its question', async (t) => {
   const s = await start()
   t.after(s.stop)
-  const send = s.tool('feishu_send_message')
+  const send = args => s.tool('feishu_send_message')({ purpose: 'answer', ...args })
   await s.say({ ...msg({ text: '问题一' }), messageId: 'om_q1' })
   await s.say({ ...msg({ text: '问题二' }), messageId: 'om_q2' })
   assert.match(await send({ chat: 'oc_dm_zhang', text: '答一' }), /^Not sent\. More than one request is open in this chat/)
@@ -480,7 +481,7 @@ test('a reply to the Bot, or in a thread it was asked in, reaches it without an 
   assert.match(s.prompts[1].content[0].text, /李四 replied to you in a thread of the Feishu group "产品周会"/)
   await s.tool('feishu_read_chat')({ chat: 'oc_g1' })
   // A reply to what the Bot sent counts too.
-  await s.tool('feishu_send_message')({ chat: 'oc_g1', text: '好的，周四给你', reply_to: 'om_ask' })
+  await s.tool('feishu_send_message')({ purpose: 'answer', chat: 'oc_g1', text: '好的，周四给你', reply_to: 'om_ask' })
   await s.say({ ...msg({ chat: group, text: '谢谢' }), parentId: 'om_sent' })
   assert.equal(s.prompts.length, 3)
 })
@@ -564,20 +565,60 @@ test('the read tool points a Bot at lark-cli for docs and bases only when it is 
 test('feishu_send_message sends several short messages in order, quoting only with the first', async (t) => {
   const s = await start()
   t.after(s.stop)
-  const done = await s.tool('feishu_send_message')({ chat: 'oc_dm_zhang', messages: ['收到', '我看一下', ''], reply_to: 'om_3', mention: 'ou_zhang' })
+  const done = await s.tool('feishu_send_message')({ purpose: 'answer', chat: 'oc_dm_zhang', messages: ['收到', '我看一下', ''], reply_to: 'om_3', mention: 'ou_zhang' })
   assert.match(done, /^Sent 2 messages to oc_dm_zhang/)
   assert.deepEqual(s.fake.posts, [
     { to: 'oc_dm_zhang', text: '收到', replyTo: 'om_3', mentions: ['ou_zhang'] },
     { to: 'oc_dm_zhang', text: '我看一下', mentions: [] },
   ])
-  assert.match(await s.tool('feishu_send_message')({ chat: 'oc_g1', text: 'a', messages: ['b'] }), /not both/)
-  assert.match(await s.tool('feishu_send_message')({ chat: 'oc_g1', messages: [] }), /what to send/)
+  assert.match(await s.tool('feishu_send_message')({ purpose: 'answer', chat: 'oc_g1', text: 'a', messages: ['b'] }), /not both/)
+  assert.match(await s.tool('feishu_send_message')({ purpose: 'answer', chat: 'oc_g1', messages: [] }), /what to send/)
+})
+
+test('the send tool tells the Bot to cut clauses the reader can do without, with a bad and a good example', async (t) => {
+  const s = await start()
+  t.after(s.stop)
+  const text = s.rt.teamTools.find(def => def.name === 'feishu_send_message').description
+  assert.match(text, /ask of every clause: without it, would they still understand the result or know what to do\? If so, drop it\./)
+  assert.match(text, /never pack several details into one long sentence or a chain of semicolons/)
+  assert.match(text, /Example, for the format only \(never claim facts from it\)\. Bad: .* Good: /)
+})
+
+// Production: Feishu got progress reports and a 300-character chain of semicolons.
+test('a message names why it goes out; there is no purpose for progress', async (t) => {
+  const s = await start()
+  t.after(s.stop)
+  const send = s.tool('feishu_send_message')
+  // DSH checks the arguments against the tool's schema before the tool runs.
+  await assert.rejects(send({ chat: 'oc_dm_zhang', text: '还在跑，进度 60%' }), /missing required property "purpose"/)
+  await assert.rejects(send({ chat: 'oc_dm_zhang', purpose: 'progress', text: '还在跑，进度 60%' }), { code: 'INVALID_ARGS' })
+  assert.deepEqual(s.fake.posts, [])
+  const description = s.rt.teamTools.find(def => def.name === 'feishu_send_message').description
+  assert.match(description, /Name its purpose: acknowledge, answer, result, question, cannot; there is none for progress or plans, which stay with you\./)
+  assert.match(await send({ chat: 'oc_dm_zhang', purpose: 'result', text: '周报发你了，可以直接用。' }), /^Sent to oc_dm_zhang/)
+  const tool = s.rt.teamTools.find(def => def.name === 'feishu_send_message')
+  assert.deepEqual(tool.parameters.properties.purpose.enum, ['acknowledge', 'answer', 'result', 'question', 'cannot'])
+})
+
+test('a chat message is at most 100 words, counted the way Chinese is segmented, and an acknowledgement at most 30', async (t) => {
+  const s = await start()
+  t.after(s.stop)
+  const send = s.tool('feishu_send_message')
+  const long = '问题 1　IPS能力验证对变形载荷与非明文请求的识别能力不足：684 个有效用例检出 571 个、检测率 83.48%，未检出 113 个，其中变形与规避类载荷 447 个有效用例检出 356 个（79.64%）、未检出 91 个，加密通信与产品专用请求 37 个有效用例检出 15 个（40.54%）、未检出 22 个；前者把攻击关键字用编码转义、注释插入、片段拼接、shell 语法变形等方式拆散后再动态还原，现有特征规则按明文匹配覆盖不到还原后的语义'
+  assert.ok(wordCount(long) > 100)
+  assert.match(await send({ chat: 'oc_dm_zhang', purpose: 'result', text: long }), /^Not sent: this is \d+ words, and a chat message is at most 100 .*feishu_send_file/)
+  const halves = [long.slice(0, 150), long.slice(150)]
+  assert.match(await send({ chat: 'oc_dm_zhang', purpose: 'result', messages: halves }), /^Not sent: this is \d+ words/, 'splitting does not get around it')
+  assert.match(await send({ chat: 'oc_dm_zhang', purpose: 'acknowledge', text: `收到，${'在改设置页的保存按钮文案'.repeat(4)}` }), /^Not sent: an acknowledgement is one short line, at most 30 words/)
+  assert.deepEqual(s.fake.posts, [])
+  assert.match(await send({ chat: 'oc_dm_zhang', purpose: 'acknowledge', text: '收到，在改设置页「保存」按钮的文案' }), /^Sent/)
+  assert.equal(wordCount('周报和整改明细都发你了，数字已核对，可以直接用。'), 15)
 })
 
 test('at most three messages go out in a row in a direct chat too', async (t) => {
   const s = await start()
   t.after(s.stop)
-  await s.tool('feishu_send_message')({ chat: 'oc_dm_zhang', messages: ['1', '2', '3', '4', '5'] })
+  await s.tool('feishu_send_message')({ purpose: 'answer', chat: 'oc_dm_zhang', messages: ['1', '2', '3', '4', '5'] })
   assert.deepEqual(s.fake.posts.map(post => post.text), ['1', '2', '3\n4\n5'])
 })
 
@@ -586,17 +627,17 @@ test('long lines passed as messages go out as one message, and the Bot is told',
   const s = await start()
   t.after(s.stop)
   const long = '数字我独立核过：356÷447=79.64、15÷37=40.54、571÷684=83.48、91+22=113，且和 jobs 里未检出集合完全一致，没有重叠也没有遗漏，可以直接用'
-  const done = await s.tool('feishu_send_message')({ chat: 'oc_dm_zhang', messages: ['合并好了', long] })
+  const done = await s.tool('feishu_send_message')({ purpose: 'answer', chat: 'oc_dm_zhang', messages: ['合并好了', long] })
   assert.deepEqual(s.fake.posts.map(post => post.text), [`合并好了\n\n${long}`])
   assert.match(done, /^Sent to oc_dm_zhang/)
   assert.match(done, /went out as one/)
   s.fake.posts.length = 0
-  const lines = Array.from({ length: 3 }, (_, index) => `第${index + 1}项：${'内容'.repeat(35)}`)
-  assert.ok(lines.every(line => line.length <= 80))
-  await s.tool('feishu_send_message')({ chat: 'oc_dm_zhang', messages: lines })
+  const lines = Array.from({ length: 3 }, (_, index) => `Item ${index + 1}: the export holds every row the report needs, in the same order.`.padEnd(78, '.'))
+  assert.ok(lines.every(line => line.length <= 80) && lines.join('').length > 200)
+  await s.tool('feishu_send_message')({ purpose: 'answer', chat: 'oc_dm_zhang', messages: lines })
   assert.equal(s.fake.posts.length, 1, 'more than 200 characters in all go as one')
   s.fake.posts.length = 0
-  assert.doesNotMatch(await s.tool('feishu_send_message')({ chat: 'oc_dm_zhang', messages: ['收到', '我看一下'] }), /went out as one/)
+  assert.doesNotMatch(await s.tool('feishu_send_message')({ purpose: 'answer', chat: 'oc_dm_zhang', messages: ['收到', '我看一下'] }), /went out as one/)
   assert.equal(s.fake.posts.length, 2)
 })
 
@@ -605,20 +646,20 @@ test('sending again and again with nothing new from the person gets a reminder i
   const s = await start()
   t.after(s.stop)
   await s.say(msg({ chat: group, mentioned: true }))
-  const send = text => s.tool('feishu_send_message')({ chat: 'oc_g1', text })
+  const send = text => s.tool('feishu_send_message')({ purpose: 'answer', chat: 'oc_g1', text })
   assert.doesNotMatch(await send('一'), /sends in this chat/)
   assert.doesNotMatch(await send('二'), /sends in this chat/)
   assert.match(await send('三'), /That is 3 sends in this chat since they last wrote to you/)
   const again = msg({ chat: group, mentioned: true })
   await s.say(again)
-  assert.doesNotMatch(await s.tool('feishu_send_message')({ chat: 'oc_g1', text: '好', reply_to: again.messageId }), /sends in this chat/)
+  assert.doesNotMatch(await s.tool('feishu_send_message')({ purpose: 'answer', chat: 'oc_g1', text: '好', reply_to: again.messageId }), /sends in this chat/)
 })
 
 test('a group gets at most three messages in a row; the rest join the last', async (t) => {
   const s = await start()
   t.after(s.stop)
   await s.say(msg({ chat: group, mentioned: true }))
-  await s.tool('feishu_send_message')({ chat: 'oc_g1', messages: ['1', '2', '3', '4', '5'] })
+  await s.tool('feishu_send_message')({ purpose: 'answer', chat: 'oc_g1', messages: ['1', '2', '3', '4', '5'] })
   assert.deepEqual(s.fake.posts.map(post => post.text), ['1', '2', '3\n4\n5'])
 })
 
@@ -631,7 +672,7 @@ test('messages pause like typing, and a file asked for after them waits its turn
   writeFileSync(path, 'pdf')
   const order = []
   const started = Date.now()
-  const talking = s.tool('feishu_send_message')({ chat: 'oc_g1', messages: ['报告好了', '我发给你'] }).then(() => order.push('text'))
+  const talking = s.tool('feishu_send_message')({ purpose: 'answer', chat: 'oc_g1', messages: ['报告好了', '我发给你'] }).then(() => order.push('text'))
   const filing = s.tool('feishu_send_file')({ chat: 'oc_g1', path }).then(() => order.push('file'))
   await Promise.all([talking, filing])
   assert.ok(Date.now() - started >= 25, 'a typing pause before the second message')
