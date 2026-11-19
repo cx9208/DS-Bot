@@ -7,7 +7,7 @@ import { test } from 'node:test'
 import { createRuntime } from '../index.js'
 import { fakeContext } from './fake-ctx.js'
 import { adapters } from '../src/host/im/platforms/index.js'
-import { wordCount } from '../src/host/im/employee.js'
+import { splitAtBreak, wordCount } from '../src/host/im/employee.js'
 
 // A Feishu adapter stand-in: it records card sends and serves the OpenAPI calls a
 // digital employee makes from canned chats, people and messages.
@@ -149,7 +149,7 @@ test('a direct message from a colleague puts a notice in the Bot chat, not the m
   assert.match(notice, /张三 sent you a direct message on Feishu \(chat oc_dm_zhang; 1 unread\)/)
   assert.match(notice, /feishu_read_chat/)
   assert.doesNotMatch(notice, /contract/, 'the Bot reads the chat itself')
-  assert.match(notice, /lead with the answer or what they must do, in one message of a sentence or two; leave out how you got there and your work with other Bots/)
+  assert.match(notice, /lead with the answer or what they must do, in a sentence or two; mark a break with \|\|\| to send it as two messages; leave out how you got there and your work with other Bots/)
   assert.equal(s.fake.sent.length, 0, 'no pairing request goes back to the colleague')
   assert.equal(s.conn().chats.oc_dm_zhang.title, 'direct message with 张三')
 })
@@ -565,14 +565,13 @@ test('the read tool points a Bot at lark-cli for docs and bases only when it is 
 test('feishu_send_message sends several short messages in order, quoting only with the first', async (t) => {
   const s = await start()
   t.after(s.stop)
-  const done = await s.tool('feishu_send_message')({ purpose: 'answer', chat: 'oc_dm_zhang', messages: ['收到', '我看一下', ''], reply_to: 'om_3', mention: 'ou_zhang' })
+  const done = await s.tool('feishu_send_message')({ purpose: 'answer', chat: 'oc_dm_zhang', text: '收到|||我看一下', reply_to: 'om_3', mention: 'ou_zhang' })
   assert.match(done, /^Sent 2 messages to oc_dm_zhang/)
   assert.deepEqual(s.fake.posts, [
     { to: 'oc_dm_zhang', text: '收到', replyTo: 'om_3', mentions: ['ou_zhang'] },
     { to: 'oc_dm_zhang', text: '我看一下', mentions: [] },
   ])
-  assert.match(await s.tool('feishu_send_message')({ purpose: 'answer', chat: 'oc_g1', text: 'a', messages: ['b'] }), /not both/)
-  assert.match(await s.tool('feishu_send_message')({ purpose: 'answer', chat: 'oc_g1', messages: [] }), /what to send/)
+  assert.match(await s.tool('feishu_send_message')({ purpose: 'answer', chat: 'oc_g1', text: ' ||| ' }), /what to send/)
 })
 
 test('the send tool tells the Bot to cut clauses the reader can do without, with a bad and a good example', async (t) => {
@@ -580,7 +579,8 @@ test('the send tool tells the Bot to cut clauses the reader can do without, with
   t.after(s.stop)
   const text = s.rt.teamTools.find(def => def.name === 'feishu_send_message').description
   assert.match(text, /ask of every clause: without it, would they still understand the result or know what to do\? If so, drop it\./)
-  assert.match(text, /never pack several details into one long sentence or a chain of semicolons/)
+  assert.match(text, /never pack several details into one long sentence\./)
+  assert.match(text, /mark the break with \|\|\| \(or end the first part with ；\): it goes out as two messages/)
   assert.match(text, /Example, for the format only \(never claim facts from it\)\. Bad: .* Good: /)
 })
 
@@ -600,45 +600,54 @@ test('a message names why it goes out; there is no purpose for progress', async 
   assert.deepEqual(tool.parameters.properties.purpose.enum, ['acknowledge', 'answer', 'result', 'question', 'cannot'])
 })
 
-test('a chat message is at most 100 words, counted the way Chinese is segmented, and an acknowledgement at most 30', async (t) => {
+test('one message is at most 100 words and two at most 150, counted the way Chinese is segmented, and an acknowledgement at most 30', async (t) => {
   const s = await start()
   t.after(s.stop)
   const send = s.tool('feishu_send_message')
   const long = '问题 1　IPS能力验证对变形载荷与非明文请求的识别能力不足：684 个有效用例检出 571 个、检测率 83.48%，未检出 113 个，其中变形与规避类载荷 447 个有效用例检出 356 个（79.64%）、未检出 91 个，加密通信与产品专用请求 37 个有效用例检出 15 个（40.54%）、未检出 22 个；前者把攻击关键字用编码转义、注释插入、片段拼接、shell 语法变形等方式拆散后再动态还原，现有特征规则按明文匹配覆盖不到还原后的语义'
-  assert.ok(wordCount(long) > 100)
-  assert.match(await send({ chat: 'oc_dm_zhang', purpose: 'result', text: long }), /^Not sent: this is \d+ words, and a chat message is at most 100 .*feishu_send_file/)
-  const halves = [long.slice(0, 150), long.slice(150)]
-  assert.match(await send({ chat: 'oc_dm_zhang', purpose: 'result', messages: halves }), /^Not sent: this is \d+ words/, 'splitting does not get around it')
+  const unbroken = long.replace('；', '，')
+  assert.ok(wordCount(unbroken) > 100)
+  assert.match(await send({ chat: 'oc_dm_zhang', purpose: 'result', text: unbroken }), /^Not sent: a message is at most 100 words, and this one is \d+ .*mark the break with \|\|\|.*feishu_send_file/)
+  const halves = [long.slice(0, 150), `${long.slice(150)}。${long.slice(0, 110)}`]
+  assert.ok(halves.every(half => wordCount(half) <= 100) && wordCount(halves.join('')) > 150)
+  assert.match(await send({ chat: 'oc_dm_zhang', purpose: 'result', text: halves.join('|||') }), /^Not sent: two messages are at most 150 words together, and these are \d+/, 'splitting does not get around it')
   assert.match(await send({ chat: 'oc_dm_zhang', purpose: 'acknowledge', text: `收到，${'在改设置页的保存按钮文案'.repeat(4)}` }), /^Not sent: an acknowledgement is one short line, at most 30 words/)
   assert.deepEqual(s.fake.posts, [])
   assert.match(await send({ chat: 'oc_dm_zhang', purpose: 'acknowledge', text: '收到，在改设置页「保存」按钮的文案' }), /^Sent/)
   assert.equal(wordCount('周报和整改明细都发你了，数字已核对，可以直接用。'), 15)
 })
 
-test('at most three messages go out in a row in a direct chat too', async (t) => {
+// Production: 85% of sends were 3–5 long bubbles, a wall of text in the chat.
+test('a reply is one text with at most one break, sent as at most two messages', async (t) => {
   const s = await start()
   t.after(s.stop)
-  await s.tool('feishu_send_message')({ purpose: 'answer', chat: 'oc_dm_zhang', messages: ['1', '2', '3', '4', '5'] })
-  assert.deepEqual(s.fake.posts.map(post => post.text), ['1', '2', '3\n4\n5'])
+  const send = args => s.tool('feishu_send_message')({ purpose: 'result', chat: 'oc_dm_zhang', ...args })
+  assert.match(await send({ text: '1|||2|||3' }), /^Not sent: a reply is at most 2 messages, so mark one break with \|\|\|, and this has 3 parts/)
+  assert.deepEqual(s.fake.posts, [])
+  // Two longer messages still go out as two: a split the Bot chose is kept.
+  const first = '周报和整改明细都发你了，数字已核对，可以直接用。'.repeat(4)
+  const second = '还差你确认一下 IPS 那条整改要不要排进本周，确认了我就同步给安全组。'.repeat(2)
+  assert.ok(first.length > 80 && wordCount(first) + wordCount(second) <= 150)
+  assert.match(await send({ text: `${first}|||${second}` }), /^Sent 2 messages to oc_dm_zhang/)
+  assert.deepEqual(s.fake.posts.map(post => post.text), [first, second])
+  s.fake.posts.length = 0
+  const big = '周报和整改明细都发你了，数字已核对，可以直接用。'.repeat(7)
+  assert.ok(wordCount(big) > 100 && wordCount(big) < 150)
+  assert.match(await send({ text: `${big}|||好` }), /^Not sent: a message is at most 100 words, and one of these is \d+/)
+  assert.deepEqual(s.fake.posts, [])
 })
 
-// Production: 85% of sends were 3–5 long bubbles, a wall of text in the chat.
-test('long lines passed as messages go out as one message, and the Bot is told', async (t) => {
+test('without |||, a reply splits at the semicolon nearest the middle, never inside code, and an acknowledgement never splits', async (t) => {
+  assert.deepEqual(splitAtBreak('只有一句'), ['只有一句'])
+  assert.deepEqual(splitAtBreak('报告好了；你看下'), ['报告好了', '你看下'])
+  assert.deepEqual(splitAtBreak('周报发你了；明细也发了；IPS 那条要不要排进本周，你定一下'), ['周报发你了；明细也发了', 'IPS 那条要不要排进本周，你定一下'])
+  assert.deepEqual(splitAtBreak('结果在这|||a；b'), ['结果在这', 'a；b'], '||| comes first; semicolons stay')
+  assert.deepEqual(splitAtBreak('跑 `a；b` 就行'), ['跑 `a；b` 就行'])
+  assert.deepEqual(splitAtBreak('结尾；'), ['结尾；'])
   const s = await start()
   t.after(s.stop)
-  const long = '数字我独立核过：356÷447=79.64、15÷37=40.54、571÷684=83.48、91+22=113，且和 jobs 里未检出集合完全一致，没有重叠也没有遗漏，可以直接用'
-  const done = await s.tool('feishu_send_message')({ purpose: 'answer', chat: 'oc_dm_zhang', messages: ['合并好了', long] })
-  assert.deepEqual(s.fake.posts.map(post => post.text), [`合并好了\n\n${long}`])
-  assert.match(done, /^Sent to oc_dm_zhang/)
-  assert.match(done, /went out as one/)
-  s.fake.posts.length = 0
-  const lines = Array.from({ length: 3 }, (_, index) => `Item ${index + 1}: the export holds every row the report needs, in the same order.`.padEnd(78, '.'))
-  assert.ok(lines.every(line => line.length <= 80) && lines.join('').length > 200)
-  await s.tool('feishu_send_message')({ purpose: 'answer', chat: 'oc_dm_zhang', messages: lines })
-  assert.equal(s.fake.posts.length, 1, 'more than 200 characters in all go as one')
-  s.fake.posts.length = 0
-  assert.doesNotMatch(await s.tool('feishu_send_message')({ purpose: 'answer', chat: 'oc_dm_zhang', messages: ['收到', '我看一下'] }), /went out as one/)
-  assert.equal(s.fake.posts.length, 2)
+  assert.match(await s.tool('feishu_send_message')({ purpose: 'acknowledge', chat: 'oc_dm_zhang', text: '收到；在改按钮文案' }), /^Sent to oc_dm_zhang/)
+  assert.deepEqual(s.fake.posts.map(post => post.text), ['收到；在改按钮文案'])
 })
 
 // Production: 17 sends in a row with nothing new from the person.
@@ -655,14 +664,6 @@ test('sending again and again with nothing new from the person gets a reminder i
   assert.doesNotMatch(await s.tool('feishu_send_message')({ purpose: 'answer', chat: 'oc_g1', text: '好', reply_to: again.messageId }), /sends in this chat/)
 })
 
-test('a group gets at most three messages in a row; the rest join the last', async (t) => {
-  const s = await start()
-  t.after(s.stop)
-  await s.say(msg({ chat: group, mentioned: true }))
-  await s.tool('feishu_send_message')({ purpose: 'answer', chat: 'oc_g1', messages: ['1', '2', '3', '4', '5'] })
-  assert.deepEqual(s.fake.posts.map(post => post.text), ['1', '2', '3\n4\n5'])
-})
-
 test('messages pause like typing, and a file asked for after them waits its turn', async (t) => {
   const s = await start({ ...QUICK, typingScale: 0.05 })
   t.after(s.stop)
@@ -672,7 +673,7 @@ test('messages pause like typing, and a file asked for after them waits its turn
   writeFileSync(path, 'pdf')
   const order = []
   const started = Date.now()
-  const talking = s.tool('feishu_send_message')({ purpose: 'answer', chat: 'oc_g1', messages: ['报告好了', '我发给你'] }).then(() => order.push('text'))
+  const talking = s.tool('feishu_send_message')({ purpose: 'answer', chat: 'oc_g1', text: '报告好了|||我发给你' }).then(() => order.push('text'))
   const filing = s.tool('feishu_send_file')({ chat: 'oc_g1', path }).then(() => order.push('file'))
   await Promise.all([talking, filing])
   assert.ok(Date.now() - started >= 25, 'a typing pause before the second message')
