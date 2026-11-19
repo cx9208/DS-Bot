@@ -836,33 +836,22 @@ export function install(rt) {
 
   // Long tool output the Bot has already read is the cheapest room there is: DSH's
   // pruner keeps each oversized result's head and tail, without a model call, and the
-  // whole result stays in the Session log. A part past the check line is trimmed
-  // before the steward is asked, so a part that is long only for its tool output goes
-  // on as it is. True when the part is below the check line now; undefined when a turn
-  // got in first. `inStep`: at a step boundary of a running turn, which already holds
-  // the Session.
-  async function trimToolOutput(agent, lines, { inStep = false } = {}) {
+  // whole result stays in the Session log. A part past the hard line is trimmed before
+  // the steward is asked, so a part that is long only for its tool output goes on as it
+  // is. True when the part is below the check line now.
+  // Only at a step boundary of a running turn: the pruner writes each trimmed result as
+  // a tool/result that replaces the old one, and DSH's reader refuses such a replacement
+  // outside an open turn. Trimmed while idle, the Session fails to open after the next
+  // restart (production, 2026-11-19).
+  async function trimToolOutput(agent, lines) {
     const pruner = ctx.get('agentPresets')?.serviceFor(agent, 'toolResultPruner') ?? ctx.get('toolResultPruner')
     if (typeof pruner?.pruneSession !== 'function') return false
     const before = tokensOf(agent.session)
     let result
-    let failure
-    const prune = async () => {
-      try {
-        return pruner.pruneSession(agent.session)
-      } catch (error) {
-        failure = error
-      }
-    }
     try {
-      // Outside a step, under the agent's maintenance, so no turn starts meanwhile.
-      result = await (inStep ? prune() : agent.runMaintenance(prune))
-    } catch {
-      // The agent has work again; its next idle checks the part.
-      return undefined
-    }
-    if (failure !== undefined) {
-      rt.warn('ds-bot: trimming the tool output of %s failed: %s', agent.id, failure)
+      result = await pruner.pruneSession(agent.session)
+    } catch (error) {
+      rt.warn('ds-bot: trimming the tool output of %s failed: %s', agent.id, error)
       return false
     }
     if (!(result?.pruned?.length > 0)) return false
@@ -1505,7 +1494,7 @@ export function install(rt) {
     const lines = await contextLines(agent.session).catch(() => undefined)
     const tokens = tokensOf(agent.session)
     if (lines === undefined || tokens === undefined || tokens < lines.hard || !grown(agent.id, tokens, lines) || readOnly()) return next()
-    if (await trimToolOutput(agent, lines, { inStep: true }) || (tokensOf(agent.session) ?? tokens) < lines.hard) return next()
+    if (await trimToolOutput(agent, lines) || (tokensOf(agent.session) ?? tokens) < lines.hard) return next()
     if (await decide(agent, { midTurn: payload.step > 1 }) === 'compact' && await condense(agent, lines, { inTurn: true, signal: payload.signal })) return next()
     if (!await canMakeRoom(agent, payload.messages)) return next()
     return switchBeforeStep(agent, payload, { hard: true })
@@ -1677,8 +1666,6 @@ export function install(rt) {
     if (!hard && Date.now() < (noteFailures.get(agent.id)?.until ?? 0)) return
     checking.add(agent.id)
     try {
-      const trimmed = await trimToolOutput(agent, lines)
-      if (trimmed !== false) return
       if (await decide(agent, { midTurn: false }) === 'compact') {
         const condensed = await condense(agent, lines, { inTurn: false })
         if (condensed !== false) return
