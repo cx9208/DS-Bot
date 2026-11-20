@@ -691,6 +691,35 @@ test('a sentence that opens with a lead-in and a colon is not sent, except in a 
   assert.match(await send({ purpose: 'answer', text: '对，就差这个，11-20 起 token 没了' }), /^Sent/)
 })
 
+// Production: the Feishu employee quoted the message it answered nearly every time,
+// also when that message was the last one in the chat.
+test('a quote of the newest message is left out, but kept in a thread and for an older message', async (t) => {
+  const s = await start()
+  t.after(s.stop)
+  const send = args => s.tool('feishu_send_message')({ purpose: 'answer', chat: 'oc_g1', ...args })
+  await s.say({ ...msg({ chat: group, mentioned: true, text: '周报好了吗' }), messageId: 'om_q1' })
+  const done = await send({ text: '好了，发你了', reply_to: 'om_q1' })
+  assert.match(done, /^Sent to oc_g1.*It went out without the quote: #om_q1 is the newest message in the chat/)
+  assert.equal(s.fake.posts.at(-1).replyTo, undefined)
+  // It still answered om_q1: nothing is left open, so the next reply needs no quote.
+  await s.say({ ...msg({ chat: group, mentioned: true, text: '再加一章' }), messageId: 'om_q2' })
+  await s.say({ ...msg({ chat: group, from: 'ou_li', text: '午饭吃什么' }), messageId: 'om_chat' })
+  assert.match(await send({ text: '好，这就加', reply_to: 'om_q2' }), /^Sent to oc_g1 as #om_sent\.$/)
+  assert.equal(s.fake.posts.at(-1).replyTo, 'om_q2', 'an older message keeps its quote')
+  // The newest message is in a thread: the quote keeps the reply there.
+  await s.say({ ...msg({ chat: group, mentioned: true, text: '这里也看下' }), messageId: 'om_t2', rootId: 'om_t1', parentId: 'om_t1', threadId: 'omt_1' })
+  assert.match(await send({ text: '好', reply_to: 'om_t2' }), /^Sent to oc_g1 as #om_sent\.$/)
+  assert.equal(s.fake.posts.at(-1).replyTo, 'om_t2')
+  // A file follows the same rule.
+  const work = mkdtempSync(join(tmpdir(), 'dsb-emp-quote-'))
+  t.after(() => rmSync(work, { recursive: true, force: true }))
+  writeFileSync(join(work, 'report.docx'), 'the report')
+  s.rt.botOf('a').workDir = work
+  await s.say({ ...msg({ chat: group, mentioned: true, text: '文件发我' }), messageId: 'om_q3' })
+  assert.match(await s.tool('feishu_send_file')({ chat: 'oc_g1', path: 'report.docx', reply_to: 'om_q3' }), /^Sent report\.docx to oc_g1 as a file \(#om_file\)\. It went out without the quote/)
+  assert.equal(s.fake.files.at(-1).replyTo, undefined)
+})
+
 // Production: 17 sends in a row with nothing new from the person.
 test('sending again and again with nothing new from the person gets a reminder in the result', async (t) => {
   const s = await start()
