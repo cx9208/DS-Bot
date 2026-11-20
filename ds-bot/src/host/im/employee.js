@@ -42,6 +42,19 @@ const IM_WORDS = 100
 const IM_WORDS_TWO = 150
 const ACK_WORDS = 20
 const CODE = /```[\s\S]*?(?:```|$)|`[^`\n]*`/g
+// A sentence that opens with a short lead-in and a colon ("结论一句：", "提醒一句：")
+// reads like a report. The prompt rule alone did not stop it, so a send is checked. A
+// colon between digits (3:30) or before // (a link) is not one.
+const LEAD_IN = /^[^：:\n]{1,12}(?:：|:(?!\d|\/\/))/
+export const leadIn = (parts) => {
+  for (const part of parts) {
+    for (const sentence of part.split(/(?<=[。！？!?\n])/)) {
+      const match = sentence.trim().match(LEAD_IN)
+      if (match !== null) return match[0]
+    }
+  }
+  return undefined
+}
 // The messages a reply goes out as, or a string saying why it cannot.
 export const splitAtBreak = (text) => {
   if (text.includes(BREAK)) {
@@ -79,7 +92,7 @@ export const wordCount = (text) => {
 // reminds it that every further message costs them attention.
 const STREAK_NOTE_AT = 3
 // Kept at the end of the context, where a long conversation does not bury it.
-const STYLE_NOTE = 'On Feishu, lead with the answer or what they must do, in a sentence or two, like a colleague and not a report; mark a break with ||| to send it as two messages; leave out how you got there and your work with other Bots.'
+const STYLE_NOTE = 'On Feishu, lead with the answer or what they must do, in a sentence or two, like a colleague and not a report, with no "xx：" lead-ins; mark a break with ||| to send it as two messages; leave out how you got there and your work with other Bots.'
 // Feishu's "Get" reaction, shown as 了解.
 const ACK_EMOJI = 'Get'
 // A request with no message, file or reaction from the Bot this long after it came in
@@ -877,7 +890,7 @@ export function installEmployee(rt, { connections, handleOf, inboxOf, saveInbox,
 How to talk at work: every message costs the person's attention, so send one only when they get something from it: an answer, a result they can use now, a decision or something only they can give you, or that you cannot do it and why. Stay quiet while you work: no progress updates, plans or "still on it". Keep chat messages to a sentence or two, in the language they wrote in, like a colleague: say what they can now use or must do, and leave out how you did it (tools, file paths, commands, test counts, the checks you ran) unless they ask. Do not tell them how you work with other Bots (what you asked them, how they answered, that you checked or corrected them) and do not judge them; give the result. Do not tell them again something you already told them. Before you send, ask of every clause: without it, would they still understand the result or know what to do? If so, drop it. Fewer full stops is not fewer words: never pack several details into one long sentence.
 
 Sound like a colleague, not a report. This holds for every acknowledgement, answer, question and "cannot", and for a short result; only a formal summary you post for a group (a weekly report's conclusions) may read like a report.
-- Say it straight: do not open with a label and a colon ("结论：", "两点都改了："), and leave out dashes, "首先 / 其次 / 综上" and "最…的是". Use "不是…而是…" only to correct something they actually believed. At most one such pattern in a message.
+- Say it straight: no sentence opens with a lead-in and a colon ("结论：", "两点都改了：", "提醒一句：", "对，就差这个："); such a message is not sent. Leave out dashes, "首先 / 其次 / 综上" and "最…的是". Use "不是…而是…" only to correct something they actually believed. At most one such pattern in a message.
 - An acknowledgement is one short line: "好，这就改", "收到，下午给你". Repeat the request back only when it was unclear, to say what you understood. What is already done goes out as a result, not inside an acknowledgement.
 - Say "应该", "可能" or "好像" only when you are really unsure, never on figures or results you checked; keep a "可能" or "据说" that was already there. Bring them in where it fits: "你看下", "我也核了一遍".
 - At most one sentence-final particle in a sentence, and none in figures, results or conclusions: "吧" only on a suggestion ("那先这样吧"), "的" on an evaluation ("这个挺麻烦的"), "哈" or "啦" now and then in an acknowledgement.
@@ -916,6 +929,10 @@ Examples, for the format only (never claim facts from them). Bad: "我核了一�
       } else if (words > IM_WORDS_TWO) {
         return `Not sent: two messages are at most ${IM_WORDS_TWO} words together, and these are ${words}. ${shorter}`
       }
+      // A formal summary for a group opens with its 【title】 and may read like a report.
+      const formal = args.purpose === 'result' && parts[0].startsWith('【')
+      const label = formal ? undefined : leadIn(parts)
+      if (label !== undefined) return `Not sent: "${label}" opens with a lead-in and a colon, which reads like a report. Say the thing itself: drop the lead-in, or join it with a comma, as a colleague would type it.`
       const replyTo = typeof args.reply_to === 'string' && args.reply_to.trim() !== '' ? args.reply_to.trim() : undefined
       const mentions = String(args.mention ?? '').split(',').map(part => part.trim()).filter(part => part === 'all' || /^ou_\w+$/.test(part))
       const chatKey = chatKeyOf(conn, to)
