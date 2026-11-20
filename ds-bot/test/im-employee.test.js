@@ -7,7 +7,7 @@ import { test } from 'node:test'
 import { createRuntime } from '../index.js'
 import { fakeContext } from './fake-ctx.js'
 import { adapters } from '../src/host/im/platforms/index.js'
-import { splitAtBreak, wordCount } from '../src/host/im/employee.js'
+import { leadIn, splitAtBreak, wordCount } from '../src/host/im/employee.js'
 
 // A Feishu adapter stand-in: it records card sends and serves the OpenAPI calls a
 // digital employee makes from canned chats, people and messages.
@@ -149,7 +149,7 @@ test('a direct message from a colleague puts a notice in the Bot chat, not the m
   assert.match(notice, /张三 sent you a direct message on Feishu \(chat oc_dm_zhang; 1 unread\)/)
   assert.match(notice, /feishu_read_chat/)
   assert.doesNotMatch(notice, /contract/, 'the Bot reads the chat itself')
-  assert.match(notice, /lead with the answer or what they must do, in a sentence or two, like a colleague and not a report; mark a break with \|\|\| to send it as two messages; leave out how you got there and your work with other Bots/)
+  assert.match(notice, /lead with the answer or what they must do, in a sentence or two, like a colleague and not a report, with no "xx：" lead-ins; mark a break with \|\|\| to send it as two messages; leave out how you got there and your work with other Bots/)
   assert.equal(s.fake.sent.length, 0, 'no pairing request goes back to the colleague')
   assert.equal(s.conn().chats.oc_dm_zhang.title, 'direct message with 张三')
 })
@@ -659,7 +659,7 @@ test('the send tool tells the Bot to sound like a colleague, not a report', asyn
   const text = s.rt.teamTools.find(def => def.name === 'feishu_send_message').description
   for (const rule of [
     /only a formal summary you post for a group \(a weekly report's conclusions\) may read like a report/,
-    /do not open with a label and a colon \("结论：", "两点都改了："\), and leave out dashes, "首先 \/ 其次 \/ 综上" and "最…的是"/,
+    /no sentence opens with a lead-in and a colon \("结论：", "两点都改了：", "提醒一句：", "对，就差这个："\); such a message is not sent\. Leave out dashes, "首先 \/ 其次 \/ 综上" and "最…的是"/,
     /Use "不是…而是…" only to correct something they actually believed\. At most one such pattern in a message\./,
     /An acknowledgement is one short line: "好，这就改", "收到，下午给你"\. Repeat the request back only when it was unclear/,
     /Say "应该", "可能" or "好像" only when you are really unsure, never on figures or results you checked; keep a "可能" or "据说" that was already there/,
@@ -669,6 +669,26 @@ test('the send tool tells the Bot to sound like a colleague, not a report', asyn
     /Never send a test or placeholder message; when you are not sure of a chat id, find it with feishu_list_chats\./,
     /Bad acknowledgement: .* Good: "好，这就改"/,
   ]) assert.match(text, rule)
+})
+
+// Production, after the rule was in the tool description: "对，就差这个：11-20 起…" and
+// "提醒一句：明文贴在聊天里…".
+test('a sentence that opens with a lead-in and a colon is not sent, except in a formal summary', async (t) => {
+  assert.equal(leadIn(['对，就差这个：11-20 起 token 没了']), '对，就差这个：')
+  assert.equal(leadIn(['token 配好了', '提醒一句：明文会留在记录里']), '提醒一句：')
+  assert.equal(leadIn(['合并周报发你了。结论一句：两块都没有真泄露']), '结论一句：')
+  assert.equal(leadIn(['Note: the token is new']), 'Note:')
+  assert.equal(leadIn(['下午 3:30 给你']), undefined)
+  assert.equal(leadIn(['链接 https://example.com/a 在这']), undefined)
+  assert.equal(leadIn(['好，这就改，接口都写完整的 URL：每条都带协议']), undefined, 'a colon later in the sentence is fine')
+  const s = await start()
+  t.after(s.stop)
+  const send = args => s.tool('feishu_send_message')({ chat: 'oc_dm_zhang', ...args })
+  assert.match(await send({ purpose: 'answer', text: '对，就差这个：11-20 起 token 没了' }), /^Not sent: "对，就差这个：" opens with a lead-in and a colon/)
+  assert.match(await send({ purpose: 'result', text: 'token 配好了|||提醒一句：明文会留在记录里' }), /^Not sent: "提醒一句："/)
+  assert.deepEqual(s.fake.posts, [])
+  assert.match(await send({ purpose: 'result', text: '【周报】11 月第 3 周\n结论：本周无真泄露' }), /^Sent/)
+  assert.match(await send({ purpose: 'answer', text: '对，就差这个，11-20 起 token 没了' }), /^Sent/)
 })
 
 // Production: 17 sends in a row with nothing new from the person.
