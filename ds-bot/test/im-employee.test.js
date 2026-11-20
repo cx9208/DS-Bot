@@ -149,7 +149,7 @@ test('a direct message from a colleague puts a notice in the Bot chat, not the m
   assert.match(notice, /张三 sent you a direct message on Feishu \(chat oc_dm_zhang; 1 unread\)/)
   assert.match(notice, /feishu_read_chat/)
   assert.doesNotMatch(notice, /contract/, 'the Bot reads the chat itself')
-  assert.match(notice, /lead with the answer or what they must do, in a sentence or two; mark a break with \|\|\| to send it as two messages; leave out how you got there and your work with other Bots/)
+  assert.match(notice, /lead with the answer or what they must do, in a sentence or two, like a colleague and not a report; mark a break with \|\|\| to send it as two messages; leave out how you got there and your work with other Bots/)
   assert.equal(s.fake.sent.length, 0, 'no pairing request goes back to the colleague')
   assert.equal(s.conn().chats.oc_dm_zhang.title, 'direct message with 张三')
 })
@@ -581,7 +581,7 @@ test('the send tool tells the Bot to cut clauses the reader can do without, with
   assert.match(text, /ask of every clause: without it, would they still understand the result or know what to do\? If so, drop it\./)
   assert.match(text, /never pack several details into one long sentence\./)
   assert.match(text, /mark the break with \|\|\| \(or end the first part with ；\): it goes out as two messages/)
-  assert.match(text, /Example, for the format only \(never claim facts from it\)\. Bad: .* Good: /)
+  assert.match(text, /Examples, for the format only \(never claim facts from them\)\. Bad: .* Good: /)
 })
 
 // Production: Feishu got progress reports and a 300-character chain of semicolons.
@@ -600,7 +600,7 @@ test('a message names why it goes out; there is no purpose for progress', async 
   assert.deepEqual(tool.parameters.properties.purpose.enum, ['acknowledge', 'answer', 'result', 'question', 'cannot'])
 })
 
-test('one message is at most 100 words and two at most 150, counted the way Chinese is segmented, and an acknowledgement at most 30', async (t) => {
+test('one message is at most 100 words and two at most 150, counted the way Chinese is segmented, and an acknowledgement at most 20', async (t) => {
   const s = await start()
   t.after(s.stop)
   const send = s.tool('feishu_send_message')
@@ -611,7 +611,7 @@ test('one message is at most 100 words and two at most 150, counted the way Chin
   const halves = [long.slice(0, 150), `${long.slice(150)}。${long.slice(0, 110)}`]
   assert.ok(halves.every(half => wordCount(half) <= 100) && wordCount(halves.join('')) > 150)
   assert.match(await send({ chat: 'oc_dm_zhang', purpose: 'result', text: halves.join('|||') }), /^Not sent: two messages are at most 150 words together, and these are \d+/, 'splitting does not get around it')
-  assert.match(await send({ chat: 'oc_dm_zhang', purpose: 'acknowledge', text: `收到，${'在改设置页的保存按钮文案'.repeat(4)}` }), /^Not sent: an acknowledgement is one short line, at most 30 words/)
+  assert.match(await send({ chat: 'oc_dm_zhang', purpose: 'acknowledge', text: `收到，${'在改设置页的保存按钮文案'.repeat(4)}` }), /^Not sent: an acknowledgement is one short line, at most 20 words/)
   assert.deepEqual(s.fake.posts, [])
   assert.match(await send({ chat: 'oc_dm_zhang', purpose: 'acknowledge', text: '收到，在改设置页「保存」按钮的文案' }), /^Sent/)
   assert.equal(wordCount('周报和整改明细都发你了，数字已核对，可以直接用。'), 15)
@@ -648,6 +648,27 @@ test('without |||, a reply splits at the semicolon nearest the middle, never ins
   t.after(s.stop)
   assert.match(await s.tool('feishu_send_message')({ purpose: 'acknowledge', chat: 'oc_dm_zhang', text: '收到；在改按钮文案' }), /^Sent to oc_dm_zhang/)
   assert.deepEqual(s.fake.posts.map(post => post.text), ['收到；在改按钮文案'])
+})
+
+// Production: the Feishu employee opened with "结论一句：", contrasted with what nobody
+// said ("是整段删掉的，不是只隐藏"), echoed whole requests back as acknowledgements,
+// answered criticism with "批评接受。", and sent "占位" to try a chat id.
+test('the send tool tells the Bot to sound like a colleague, not a report', async (t) => {
+  const s = await start()
+  t.after(s.stop)
+  const text = s.rt.teamTools.find(def => def.name === 'feishu_send_message').description
+  for (const rule of [
+    /only a formal summary you post for a group \(a weekly report's conclusions\) may read like a report/,
+    /do not open with a label and a colon \("结论：", "两点都改了："\), and leave out dashes, "首先 \/ 其次 \/ 综上" and "最…的是"/,
+    /Use "不是…而是…" only to correct something they actually believed\. At most one such pattern in a message\./,
+    /An acknowledgement is one short line: "好，这就改", "收到，下午给你"\. Repeat the request back only when it was unclear/,
+    /Say "应该", "可能" or "好像" only when you are really unsure, never on figures or results you checked; keep a "可能" or "据说" that was already there/,
+    /"吧" only on a suggestion \("那先这样吧"\), "的" on an evaluation \("这个挺麻烦的"\)/,
+    /When you got something wrong, say so plainly and give the fix .*no "批评接受"/,
+    /Write the way they write in this chat: short and casual when they are, formal when they are\./,
+    /Never send a test or placeholder message; when you are not sure of a chat id, find it with feishu_list_chats\./,
+    /Bad acknowledgement: .* Good: "好，这就改"/,
+  ]) assert.match(text, rule)
 })
 
 // Production: 17 sends in a row with nothing new from the person.

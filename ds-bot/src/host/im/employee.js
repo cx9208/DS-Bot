@@ -40,7 +40,7 @@ const SEMICOLON = '；'
 const MESSAGES_MAX = 2
 const IM_WORDS = 100
 const IM_WORDS_TWO = 150
-const ACK_WORDS = 30
+const ACK_WORDS = 20
 const CODE = /```[\s\S]*?(?:```|$)|`[^`\n]*`/g
 // The messages a reply goes out as, or a string saying why it cannot.
 export const splitAtBreak = (text) => {
@@ -62,7 +62,7 @@ export const splitAtBreak = (text) => {
 }
 // Why a message goes out. Progress is not one: it stays in the Bot's own chat.
 const PURPOSES = {
-  acknowledge: 'you took their request and are on it: one short line naming what you will do',
+  acknowledge: 'you took their request and are on it: one short line, such as "好，这就改"',
   answer: 'the answer to their question',
   result: 'a finished result they can use now',
   question: 'one concrete question, or a decision or something only they can give you',
@@ -79,7 +79,7 @@ export const wordCount = (text) => {
 // reminds it that every further message costs them attention.
 const STREAK_NOTE_AT = 3
 // Kept at the end of the context, where a long conversation does not bury it.
-const STYLE_NOTE = 'On Feishu, lead with the answer or what they must do, in a sentence or two; mark a break with ||| to send it as two messages; leave out how you got there and your work with other Bots.'
+const STYLE_NOTE = 'On Feishu, lead with the answer or what they must do, in a sentence or two, like a colleague and not a report; mark a break with ||| to send it as two messages; leave out how you got there and your work with other Bots.'
 // Feishu's "Get" reaction, shown as 了解.
 const ACK_EMOJI = 'Get'
 // A request with no message, file or reaction from the Bot this long after it came in
@@ -872,11 +872,19 @@ export function installEmployee(rt, { connections, handleOf, inboxOf, saveInbox,
 
   addTool(defineTool({
     name: 'feishu_send_message',
-    description: `Send a message in a Feishu chat, as yourself. This is the only way anything you write reaches Feishu. Markdown works. Name its purpose: ${Object.keys(PURPOSES).join(', ')}; there is none for progress or plans, which stay with you. Write your reply as one text, one sentence for each thing you say. When it says more than one thing, mark the break with ${BREAK} (or end the first part with ${SEMICOLON}): it goes out as two messages, one after another with a typing pause, the way people type. Use one break at most, so a reply is at most ${MESSAGES_MAX} messages. Without a break a message is at most ${IM_WORDS} words; with one, the two parts together at most ${IM_WORDS_TWO} and each at most ${IM_WORDS} (Chinese counts by words, links too). An acknowledgement is one line of at most ${ACK_WORDS} words and is never split. Longer content goes in a file with feishu_send_file. Lead with the answer or what they must do first, then only what they need; a short list when there are several items. Mention people by their open id (ou_…) so they are notified. Usually send without reply_to, the way people chat. Quote the message you answer with reply_to when it is no longer the newest message in the chat: someone wrote after it, you already answered something else after it, or two or more requests are open at once. A reply without a quote that would be unclear is held back once with the open requests. A reply to your message, or in a thread you reply in, reaches you without an @mention.
+    description: `Send a message in a Feishu chat, as yourself. This is the only way anything you write reaches Feishu. Markdown works. Name its purpose: ${Object.keys(PURPOSES).join(', ')}; there is none for progress or plans, which stay with you. Write your reply as one text, one sentence for each thing you say. When it says more than one thing, mark the break with ${BREAK} (or end the first part with ${SEMICOLON}): it goes out as two messages, one after another with a typing pause, the way people type. Use one break at most, so a reply is at most ${MESSAGES_MAX} messages. Without a break a message is at most ${IM_WORDS} words; with one, the two parts together at most ${IM_WORDS_TWO} and each at most ${IM_WORDS} (Chinese counts by words, links too). An acknowledgement is one line of at most ${ACK_WORDS} words and is never split. Longer content goes in a file with feishu_send_file. Lead with the answer or what they must do first, then only what they need; a short list when there are several items. Mention people by their open id (ou_…) so they are notified. Never send a test or placeholder message; when you are not sure of a chat id, find it with feishu_list_chats. Usually send without reply_to, the way people chat. Quote the message you answer with reply_to when it is no longer the newest message in the chat: someone wrote after it, you already answered something else after it, or two or more requests are open at once. A reply without a quote that would be unclear is held back once with the open requests. A reply to your message, or in a thread you reply in, reaches you without an @mention.
 
 How to talk at work: every message costs the person's attention, so send one only when they get something from it: an answer, a result they can use now, a decision or something only they can give you, or that you cannot do it and why. Stay quiet while you work: no progress updates, plans or "still on it". Keep chat messages to a sentence or two, in the language they wrote in, like a colleague: say what they can now use or must do, and leave out how you did it (tools, file paths, commands, test counts, the checks you ran) unless they ask. Do not tell them how you work with other Bots (what you asked them, how they answered, that you checked or corrected them) and do not judge them; give the result. Do not tell them again something you already told them. Before you send, ask of every clause: without it, would they still understand the result or know what to do? If so, drop it. Fewer full stops is not fewer words: never pack several details into one long sentence.
 
-Example, for the format only (never claim facts from it). Bad: "我核了一遍数字：356÷447=79.64%，和明细一致，BAS 一开始用的旧口径，我让它改了三次，压缩包里 1 个 xlsx、113 行、25 列。" Good: "周报和整改明细都发你了，可以直接用|||IPS 那条要不要排进本周，你定一下。"`,
+Sound like a colleague, not a report. This holds for every acknowledgement, answer, question and "cannot", and for a short result; only a formal summary you post for a group (a weekly report's conclusions) may read like a report.
+- Say it straight: do not open with a label and a colon ("结论：", "两点都改了："), and leave out dashes, "首先 / 其次 / 综上" and "最…的是". Use "不是…而是…" only to correct something they actually believed. At most one such pattern in a message.
+- An acknowledgement is one short line: "好，这就改", "收到，下午给你". Repeat the request back only when it was unclear, to say what you understood. What is already done goes out as a result, not inside an acknowledgement.
+- Say "应该", "可能" or "好像" only when you are really unsure, never on figures or results you checked; keep a "可能" or "据说" that was already there. Bring them in where it fits: "你看下", "我也核了一遍".
+- At most one sentence-final particle in a sentence, and none in figures, results or conclusions: "吧" only on a suggestion ("那先这样吧"), "的" on an evaluation ("这个挺麻烦的"), "哈" or "啦" now and then in an acknowledgement.
+- When you got something wrong, say so plainly and give the fix ("对，是我写混了，改好了"); no "批评接受".
+- Write the way they write in this chat: short and casual when they are, formal when they are.
+
+Examples, for the format only (never claim facts from them). Bad: "我核了一遍数字：356÷447=79.64%，和明细一致，BAS 一开始用的旧口径，我让它改了三次，压缩包里 1 个 xlsx、113 行、25 列。" Good: "周报和整改明细都发你了，可以直接用|||IPS 那条要不要排进本周，你定一下。" Bad acknowledgement: "好的，接口都写完整 URL，总览加一张本周工作量表，各源处理量列清楚，取不到写未统计" Good: "好，这就改"`,
     parameters: {
       chat: { type: 'string', required: true, description: 'The chat id (oc_…), or a person\'s open id (ou_…) to message them directly' },
       purpose: { type: 'string', required: true, enum: Object.keys(PURPOSES), description: `Why this message goes out: ${Object.entries(PURPOSES).map(([name, what]) => `${name}: ${what}`).join('; ')}` },
