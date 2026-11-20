@@ -327,7 +327,7 @@ export function installEmployee(rt, { connections, handleOf, inboxOf, saveInbox,
   const talkOf = (conn, chatKey, kind) => {
     const key = `${conn.id}\n${chatKey}`
     let held = talks.get(key)
-    if (held === undefined) talks.set(key, held = { kind, latest: undefined, asks: [], warned: undefined, streak: 0 })
+    if (held === undefined) talks.set(key, held = { kind, latest: undefined, latestPlain: undefined, asks: [], warned: undefined, streak: 0 })
     if (kind !== undefined) held.kind = kind
     return held
   }
@@ -339,6 +339,13 @@ export function installEmployee(rt, { connections, handleOf, inboxOf, saveInbox,
     }
     return Object.entries(conn.chats ?? {}).find(([, chat]) => chat.kind === 'direct' && chat.owner === to)?.[0]
   }
+  // The Bot quotes the newest message in the chat, which needs no quote: the reply comes
+  // right under it. In a thread the quote is kept, since it keeps the reply there.
+  const needlessQuote = (conn, chatKey, replyTo) => {
+    const talk = chatKey === undefined ? undefined : talks.get(`${conn.id}\n${chatKey}`)
+    return replyTo !== undefined && talk?.latest === replyTo && talk.latestPlain === replyTo
+  }
+  const unquotedNote = replyTo => `It went out without the quote: #${replyTo} is the newest message in the chat, so the reply comes right under it. Quote only a message that is no longer the newest.`
   const openAsks = talk => talk.asks.filter(ask => Date.now() - ask.at <= ASK_TTL_MS)
   // Why a reply without a quote would be unclear now, or nothing. Said once for each
   // state of the chat: sent again as it is, it goes out.
@@ -480,7 +487,9 @@ export function installEmployee(rt, { connections, handleOf, inboxOf, saveInbox,
       held.seenAt = Date.now()
       if (msg.tenant) held.tenant = msg.tenant
     }
-    talkOf(conn, msg.chat.key, msg.chat.kind).latest = msg.messageId
+    const newest = talkOf(conn, msg.chat.key, msg.chat.kind)
+    newest.latest = msg.messageId
+    newest.latestPlain = msg.threadId || msg.rootId ? undefined : msg.messageId
     const isPaired = paired(conn, msg.sender.id)
     if (!allowedSender(conn, msg, isPaired)) return
     const handle = handleOf(conn.id)
@@ -885,7 +894,7 @@ export function installEmployee(rt, { connections, handleOf, inboxOf, saveInbox,
 
   addTool(defineTool({
     name: 'feishu_send_message',
-    description: `Send a message in a Feishu chat, as yourself. This is the only way anything you write reaches Feishu. Markdown works. Name its purpose: ${Object.keys(PURPOSES).join(', ')}; there is none for progress or plans, which stay with you. Write your reply as one text, one sentence for each thing you say. When it says more than one thing, mark the break with ${BREAK} (or end the first part with ${SEMICOLON}): it goes out as two messages, one after another with a typing pause, the way people type. Use one break at most, so a reply is at most ${MESSAGES_MAX} messages. Without a break a message is at most ${IM_WORDS} words; with one, the two parts together at most ${IM_WORDS_TWO} and each at most ${IM_WORDS} (Chinese counts by words, links too). An acknowledgement is one line of at most ${ACK_WORDS} words and is never split. Longer content goes in a file with feishu_send_file. Lead with the answer or what they must do first, then only what they need; a short list when there are several items. Mention people by their open id (ou_…) so they are notified. Never send a test or placeholder message; when you are not sure of a chat id, find it with feishu_list_chats. Usually send without reply_to, the way people chat. Quote the message you answer with reply_to when it is no longer the newest message in the chat: someone wrote after it, you already answered something else after it, or two or more requests are open at once. A reply without a quote that would be unclear is held back once with the open requests. A reply to your message, or in a thread you reply in, reaches you without an @mention.
+    description: `Send a message in a Feishu chat, as yourself. This is the only way anything you write reaches Feishu. Markdown works. Name its purpose: ${Object.keys(PURPOSES).join(', ')}; there is none for progress or plans, which stay with you. Write your reply as one text, one sentence for each thing you say. When it says more than one thing, mark the break with ${BREAK} (or end the first part with ${SEMICOLON}): it goes out as two messages, one after another with a typing pause, the way people type. Use one break at most, so a reply is at most ${MESSAGES_MAX} messages. Without a break a message is at most ${IM_WORDS} words; with one, the two parts together at most ${IM_WORDS_TWO} and each at most ${IM_WORDS} (Chinese counts by words, links too). An acknowledgement is one line of at most ${ACK_WORDS} words and is never split. Longer content goes in a file with feishu_send_file. Lead with the answer or what they must do first, then only what they need; a short list when there are several items. Mention people by their open id (ou_…) so they are notified. Never send a test or placeholder message; when you are not sure of a chat id, find it with feishu_list_chats. Usually send without reply_to, the way people chat; a quote of the newest message is left out, except in a thread. Quote the message you answer with reply_to when it is no longer the newest message in the chat: someone wrote after it, you already answered something else after it, or two or more requests are open at once. A reply without a quote that would be unclear is held back once with the open requests. A reply to your message, or in a thread you reply in, reaches you without an @mention.
 
 How to talk at work: every message costs the person's attention, so send one only when they get something from it: an answer, a result they can use now, a decision or something only they can give you, or that you cannot do it and why. Stay quiet while you work: no progress updates, plans or "still on it". Keep chat messages to a sentence or two, in the language they wrote in, like a colleague: say what they can now use or must do, and leave out how you did it (tools, file paths, commands, test counts, the checks you ran) unless they ask. Do not tell them how you work with other Bots (what you asked them, how they answered, that you checked or corrected them) and do not judge them; give the result. Do not tell them again something you already told them. Before you send, ask of every clause: without it, would they still understand the result or know what to do? If so, drop it. Fewer full stops is not fewer words: never pack several details into one long sentence.
 
@@ -902,7 +911,7 @@ Examples, for the format only (never claim facts from them). Bad: "我核了一�
       chat: { type: 'string', required: true, description: 'The chat id (oc_…), or a person\'s open id (ou_…) to message them directly' },
       purpose: { type: 'string', required: true, enum: Object.keys(PURPOSES), description: `Why this message goes out: ${Object.entries(PURPOSES).map(([name, what]) => `${name}: ${what}`).join('; ')}` },
       text: { type: 'string', required: true, description: `What to say; mark one break with ${BREAK} to send it as two messages` },
-      reply_to: { type: 'string', description: 'The message id (om_…) you answer, when it is no longer the newest message in the chat or two or more requests are open; only the first message quotes it' },
+      reply_to: { type: 'string', description: 'The message id (om_…) you answer, when it is no longer the newest message in the chat or two or more requests are open; only the first message quotes it. The newest message is never quoted outside a thread' },
       mention: { type: 'string', description: 'Open ids (ou_…) to @mention in the first message, separated by commas, or "all" for everyone in the group' },
     },
     output,
@@ -940,13 +949,16 @@ Examples, for the format only (never claim facts from them). Bad: "我核了一�
         const missing = quoteMissing(conn, chatKey)
         if (missing !== undefined) return missing
       }
+      // Which request this answers still counts by replyTo; only the post leaves the quote out.
+      const unquoted = needlessQuote(conn, chatKey, replyTo)
+      const quote = unquoted ? undefined : replyTo
       const api = handleOf(conn.id).employee
       const sent = []
       try {
         await inQueue(conn, to, async () => {
           for (const [index, part] of parts.entries()) {
             if (index > 0) await wait(typingPause(part))
-            const { messageIds } = await api.post(to, { text: rt.redactSecrets?.(part) ?? part, ...(index === 0 ? { replyTo, mentions } : { mentions: [] }) })
+            const { messageIds } = await api.post(to, { text: rt.redactSecrets?.(part) ?? part, ...(index === 0 ? { replyTo: quote, mentions } : { mentions: [] }) })
             sent.push(messageIds[0])
           }
         })
@@ -965,6 +977,7 @@ Examples, for the format only (never claim facts from them). Bad: "我核了一�
       if (replyTo !== undefined) follow(conn, to, [replyTo])
       const sends = sendsSinceAsked(conn, chatKey)
       const notes = [
+        unquoted ? unquotedNote(replyTo) : '',
         sends >= STREAK_NOTE_AT ? `That is ${sends} sends in this chat since they last wrote to you. Send again only with a result they need or something only they can give; no progress updates.` : '',
       ].filter(Boolean).join(' ')
       const head = parts.length === 1
@@ -1048,7 +1061,7 @@ Examples, for the format only (never claim facts from them). Bad: "我核了一�
     parameters: {
       chat: { type: 'string', required: true, description: 'The chat id (oc_…), or a person\'s open id (ou_…) to send it to them directly' },
       path: { type: 'string', required: true, description: 'The file: a full path, or a path inside your work folder' },
-      reply_to: { type: 'string', description: 'The message id (om_…) you answer, when it is no longer the newest message in the chat or two or more requests are open' },
+      reply_to: { type: 'string', description: 'The message id (om_…) you answer, when it is no longer the newest message in the chat or two or more requests are open. The newest message is never quoted outside a thread' },
     },
     output,
     async execute(args, exec) {
@@ -1072,9 +1085,10 @@ Examples, for the format only (never claim facts from them). Bad: "我核了一�
       if (info.size > FILE_UPLOAD_MAX) return `${asked} is ${(info.size / 1024 / 1024).toFixed(1)} MB; Feishu takes files up to ${FILE_UPLOAD_MAX / 1024 / 1024} MB.`
       if (info.size === 0) return `${asked} is empty; Feishu does not take empty files.`
       const replyTo = typeof args.reply_to === 'string' && args.reply_to.trim() !== '' ? args.reply_to.trim() : undefined
+      const unquoted = needlessQuote(conn, chatKeyOf(conn, to), replyTo)
       try {
         const data = await readFile(path)
-        const sent = await inQueue(conn, to, () => handleOf(conn.id).employee.sendFile(to, { name: basename(path), data, replyTo }))
+        const sent = await inQueue(conn, to, () => handleOf(conn.id).employee.sendFile(to, { name: basename(path), data, replyTo: unquoted ? undefined : replyTo }))
         sentByMe(conn, [sent.messageId].filter(Boolean))
         respondedIn(conn, to)
         // A file is shown with a message, which is the reply: it keeps the requests open.
@@ -1084,7 +1098,7 @@ Examples, for the format only (never claim facts from them). Bad: "我核了一�
           talk.latest = sent.messageId
         }
         if (replyTo !== undefined) follow(conn, to, [replyTo])
-        return `Sent ${basename(path)} to ${to} as ${sent.kind === 'image' ? 'a picture' : 'a file'}${sent.messageId ? ` (#${sent.messageId})` : ''}.`
+        return `Sent ${basename(path)} to ${to} as ${sent.kind === 'image' ? 'a picture' : 'a file'}${sent.messageId ? ` (#${sent.messageId})` : ''}.${unquoted ? ` ${unquotedNote(replyTo)}` : ''}`
       } catch (error) {
         return `Feishu did not take the file: ${error?.message ?? error}. Uploading needs the im:resource permission on the Feishu app.`
       }
