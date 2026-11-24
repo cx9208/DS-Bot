@@ -106,7 +106,8 @@ test('every Bot answers a request with where it stands, asks only what matters, 
   const { ctx, prompt } = start()
   t.after(() => ctx.dispose())
   const rules = [
-    'start with one line that says where it stands: "Done:" and the result, "Blocked:" and the one thing you need, or "Question for the user:"',
+    'start with one line that says where it stands: "Done:" and the result, "Running:" and what still runs, "Blocked:" and the one thing you need, or "Question for the user:"',
+    'While a background job you started for the request still runs, it is "Running:", not "Done:"; when the job ends, the turn it opens goes on with that request, and what you say there reaches that Bot as an update.',
     'never present a draft as done',
     '- Ask only about a choice that changes what the user gets and that they have not settled.',
     'that holds for that work until they lift it, also after other messages and when your conversation is condensed or moves on',

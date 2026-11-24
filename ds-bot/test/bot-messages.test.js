@@ -190,7 +190,7 @@ test('a request steered into a running turn is recorded once and answered in a t
   assert.equal(agents.get('a')?.calls.length ?? 0, 0)
   const [kind, again] = agents.get('b').calls[1]
   assert.equal(kind, 'followup')
-  assert.equal(textOf(again.content), '[Message from Chief · you read it during your last task; answer it now]\nwhich year is the data?')
+  assert.equal(textOf(again.content), '[Message from Chief · you read it during your last task; if your reply at the end of that task already answered it, say so in one line and do not repeat it; otherwise answer it now]\nwhich year is the data?')
   assert.equal(again.source.deferred, true)
   assert.equal(again.source.exchangeId, steered.source.exchangeId)
   assert.deepEqual((await exchanges()).map(entry => entry.role), ['request'])
@@ -305,7 +305,7 @@ test('a request from a name with brackets keeps its body when replayed after the
   const [kind, again] = agents.get('b').calls[1]
   assert.equal(kind, 'followup')
   assert.equal(again.source.exchangeId, steered.source.exchangeId)
-  assert.equal(textOf(again.content), `[Message from R]2 · you read it during your last task; answer it now]\n${body}`)
+  assert.equal(textOf(again.content), `[Message from R]2 · you read it during your last task; if your reply at the end of that task already answered it, say so in one line and do not repeat it; otherwise answer it now]\n${body}`)
 })
 
 test('a message its recipient has not read yet takes in the next one, however many come', async (t) => {
@@ -483,7 +483,7 @@ test('a request that joins a user-started turn is handed back, not answered with
 
   // The handed-back request opens a hidden turn whose text is the reply.
   emit('b', 'turn/start', { turn: 2 })
-  emit('b', 'user/message', { content: textBlock('[Message from Chief · you read it during your last task; answer it now]\nmake it shorter'), source: replySource('request', { exchangeId: 'e1', deferred: true }) })
+  emit('b', 'user/message', { content: textBlock('[Message from Chief · you read it during your last task; if your reply at the end of that task already answered it, say so in one line and do not repeat it; otherwise answer it now]\nmake it shorter'), source: replySource('request', { exchangeId: 'e1', deferred: true }) })
   emit('b', 'assistant/message', assistantText('done, it is shorter'))
   emit('b', 'turn/end', { turn: 2, reason: { kind: 'completed' } })
   assert.deepEqual(delivered.slice(1).map(job => [job.toId, job.role, job.replyTo, job.text]), [['a', 'reply', 'e1', 'done, it is shorter']])
@@ -643,7 +643,7 @@ test('a joined request crosses a part switch and is handed back in the new part'
   assert.equal(textOf(replies[0][1].content), '[Reply from Writer]\ndone')
   assert.equal(handedBack()[0], 'followup')
   assert.equal(handedBack()[1].source.exchangeId, 'e1')
-  assert.equal(textOf(handedBack()[1].content), '[Message from Chief · you read it during your last task; answer it now]\nmore')
+  assert.equal(textOf(handedBack()[1].content), '[Message from Chief · you read it during your last task; if your reply at the end of that task already answered it, say so in one line and do not repeat it; otherwise answer it now]\nmore')
 })
 
 // Each Session takes up the newest message it was sent as its next turn.
@@ -1659,4 +1659,82 @@ test('a deferred later result follows a switched background openPart instead of 
   await settled(() => [...callsOf(agents, 's1'), ...callsOf(agents, 'b-fg')].some(([, msg]) => textOf(msg?.content).includes('background reviewed')))
   assert.equal(callsOf(agents, 'b-fg').length, 0)
   assert.ok(callsOf(agents, 's1').some(([, msg]) => textOf(msg?.content).includes('background reviewed')))
+})
+
+// Production: BAS started the nightly run as a background job for Chief's request,
+// answered another question at the end of that turn, and wrote the nightly result in a
+// turn the job's end opened, which went to nobody; Chief waited for it all night.
+test('a background job left running when a request is answered brings its result to the asker as an update', async (t) => {
+  const { agents, emit, tool, stop } = await start(team())
+  t.after(stop)
+  const callsOf = id => agents.get(id)?.calls ?? []
+  const until = async (id, length) => { for (let count = 0; count < 200 && callsOf(id).length < length; count += 1) await delay(5) }
+
+  await tool('message_bot', { to: 'Writer', message: 'run the nightly batch and report' }, 'a')
+  const asked = callsOf('b')[0][1]
+  emit('b', 'turn/start', { turn: 1 })
+  emit('b', 'user/message', { content: asked.content, source: asked.source })
+  emit('b', 'job/registered', { jobId: 'bash-quick' })
+  emit('b', 'job/settled', { jobId: 'bash-quick' })
+  emit('b', 'job/registered', { jobId: 'bash-night' })
+  emit('b', 'assistant/message', assistantText('started; here is the other answer'))
+  emit('b', 'turn/end', { turn: 1, reason: { kind: 'completed' } })
+  await until('a', 1)
+  assert.equal(textOf(callsOf('a')[0][1].content), '[Reply from Writer]\nstarted; here is the other answer')
+
+  // A job that finished inside the turn is not followed.
+  emit('b', 'turn/start', { turn: 2 })
+  emit('b', 'user/message', { content: textBlock('background job bash-quick (bash: ls) finished [status: completed, exit code: 0].'), source: { kind: 'tool-jobs', form: 'notice' } })
+  emit('b', 'assistant/message', assistantText('listed'))
+  emit('b', 'turn/end', { turn: 2, reason: { kind: 'completed' } })
+  await delay(50)
+  assert.equal(callsOf('a').length, 1)
+
+  // The followed job ends while Writer is idle: its turn's text reaches Chief.
+  emit('b', 'job/settled', { jobId: 'bash-night' })
+  emit('b', 'turn/start', { turn: 3 })
+  emit('b', 'user/message', { content: textBlock('background job bash-night (bash: nightly.sh) finished [status: completed, exit code: 0].'), source: { kind: 'tool-jobs', form: 'notice' } })
+  emit('b', 'assistant/message', assistantText('nightly report: 94.3% covered'))
+  emit('b', 'turn/end', { turn: 3, reason: { kind: 'completed' } })
+  await until('a', 2)
+  const update = callsOf('a')[1][1]
+  assert.equal(textOf(update.content), '[Reply from Writer]\n[An update on your earlier request: a background job it started has finished]\n\nnightly report: 94.3% covered')
+  assert.equal(update.source.replyTo, asked.source.exchangeId)
+  await delay(50)
+  assert.equal(callsOf('a').length, 2, 'the update goes once')
+})
+
+test('a followed job that ends while the Bot does other work comes back in a turn of its own', async (t) => {
+  const { agents, emit, tool, stop } = await start(team())
+  t.after(stop)
+  const callsOf = id => agents.get(id)?.calls ?? []
+  const until = async (id, length) => { for (let count = 0; count < 200 && callsOf(id).length < length; count += 1) await delay(5) }
+
+  await tool('message_bot', { to: 'Writer', message: 'run the nightly batch' }, 'a')
+  const asked = callsOf('b')[0][1]
+  emit('b', 'turn/start', { turn: 1 })
+  emit('b', 'user/message', { content: asked.content, source: asked.source })
+  emit('b', 'job/registered', { jobId: 'bash-night' })
+  emit('b', 'assistant/message', assistantText('running in the background'))
+  emit('b', 'turn/end', { turn: 1, reason: { kind: 'completed' } })
+  await until('a', 1)
+
+  // The user talks to Writer; the job ends during that turn.
+  emit('b', 'turn/start', { turn: 2 })
+  emit('b', 'user/message', { content: textBlock('hi'), source: { kind: 'user' } })
+  emit('b', 'job/settled', { jobId: 'bash-night' })
+  emit('b', 'user/message', { content: textBlock('background job bash-night (bash: nightly.sh) finished [status: completed, exit code: 0].'), source: { kind: 'tool-jobs', form: 'notice' } })
+  emit('b', 'assistant/message', assistantText('hello'))
+  emit('b', 'turn/end', { turn: 2, reason: { kind: 'completed' } })
+  await until('b', 2)
+  assert.equal(callsOf('a').length, 1, 'the user turn sends Chief nothing')
+  const back = callsOf('b')[1][1]
+  assert.match(textOf(back.content), /^\[Your background job finished · you started it for a request you already answered; what you say now goes to the Bot that asked, as an update\]\nbackground job bash-night/)
+
+  emit('b', 'turn/start', { turn: 3 })
+  emit('b', 'user/message', { content: back.content, source: back.source })
+  emit('b', 'assistant/message', assistantText('nightly done'))
+  emit('b', 'turn/end', { turn: 3, reason: { kind: 'completed' } })
+  await until('a', 2)
+  assert.equal(textOf(callsOf('a')[1][1].content), '[Reply from Writer]\n[An update on your earlier request: a background job it started has finished]\n\nnightly done')
 })
