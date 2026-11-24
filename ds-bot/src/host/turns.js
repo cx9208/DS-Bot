@@ -140,6 +140,9 @@ export const stripWrittenCalls = text => text
 const PROGRAM_TOOL = 'run_code'
 // DSH's delegation tools, named by the tool instance: a spawn child and a fork.
 const SUBAGENT_TOOLS = new Set(['subagent', 'subagent_fork'])
+// The sender and opening line of what a background job's result brings back to a request.
+const JOB_SENDER = 'your background job'
+const JOB_UPDATE = '[An update on your earlier request: a background job it started has finished]'
 // A settled child's closing text, or why it ended without one. A child that did
 // not finish says so: output it left behind can be partial, so the reason it
 // ended is part of its result.
@@ -499,6 +502,40 @@ export function install(rt) {
   // while working on another Bot's request goes on with that work when it reads it.
   // `long`: the text as attachLong sends it, when it went as a file.
   const tellSender = (id, source, text, long) => answerSender(rt, id, source, text, long)
+
+  // Background jobs: which run in each Session, and those a turn started for another
+  // Bot's request and left running when it answered. The answer went out without the
+  // job's result, so when the job finishes, the turn it opens goes on with that request:
+  // within the work while it is still open, else what that turn says reaches the asker
+  // as an update. Kept in memory only: a restart stops the jobs as well.
+  const jobsRunning = new Map()
+  const jobFollows = new Map()
+  const jobTurns = new Map()
+  const followJobs = (id, entry, asker, work) => {
+    const running = jobsRunning.get(id)
+    for (const jobId of entry.jobs ?? []) {
+      if (running?.has(jobId)) jobFollows.set(jobId, { sessionId: id, asker, ...(work !== undefined ? { work } : {}) })
+    }
+  }
+  // The turn a finished job's notice opens or joins, when the job was followed.
+  const followedJob = (id, entry, text, opened) => {
+    const jobId = /^background job (\S+)/.exec(text)?.[1]
+    const follow = jobId === undefined ? undefined : jobFollows.get(jobId)
+    if (follow === undefined || follow.sessionId !== id || jobsRunning.get(id)?.has(jobId)) return
+    jobFollows.delete(jobId)
+    const exchangeId = `job:${jobId}`
+    const goesOn = follow.work !== undefined && rt.ownsWork?.(rt.selfOf(id), follow.work) === true
+    const info = goesOn
+      ? { kind: SOURCE_KIND, role: 'reply', work: follow.work, exchangeId, senderName: JOB_SENDER }
+      : { kind: SOURCE_KIND, role: 'jobdone', exchangeId, senderName: JOB_SENDER }
+    if (!goesOn) jobTurns.set(exchangeId, follow)
+    if (entry.turn === undefined) entry.pending = info
+    else if (entry.info === undefined && !opened) {
+      entry.opened = true
+      entry.answers = true
+      claimTrigger(id, entry, info)
+    } else if (!goesOn || rt.workOf?.(entry.info) !== follow.work) entry.later = [...(entry.later ?? []), { info, text }]
+  }
 
   // Runs before a deleted Bot leaves the team. Its Sessions stop with it, and the
   // turn/end that follows is no longer the team's, so their activity and turn records go
@@ -871,6 +908,18 @@ export function install(rt) {
       case 'tool/ptc-dispatch':
         endCall(id, entry, event.data?.subCallId)
         break
+      case 'job/registered': {
+        const jobId = event.data?.jobId
+        if (typeof jobId !== 'string') break
+        let running = jobsRunning.get(id)
+        if (running === undefined) jobsRunning.set(id, running = new Set())
+        running.add(jobId)
+        if (entry.turn !== undefined) entry.jobs = [...(entry.jobs ?? []), jobId]
+        break
+      }
+      case 'job/settled':
+        jobsRunning.get(id)?.delete(event.data?.jobId)
+        break
       case 'tool/result':
         endCall(id, entry, event.data?.callId)
         break
@@ -891,6 +940,7 @@ export function install(rt) {
         entry.opened = false
         entry.joined = []
         entry.later = []
+        entry.jobs = []
         entry.steeredAt = undefined
         entry.carried = false
         let claimedPending
@@ -1045,6 +1095,8 @@ export function install(rt) {
           queueRoomMessage(rt.roomOf(id).id, { text: reminderText(textOf(event.data.content)) })
         } else if (source?.kind === REFERENCE_KIND && rt.roomOf(id)) {
           attachReference(roomInbox.get(rt.roomOf(id).id), source, textOf(event.data.content))
+        } else if (source?.kind === 'tool-jobs') {
+          followedJob(id, entry, textOf(event.data.content), opened)
         } else if (source?.kind === 'subagent-settled') {
           // A settled sub-run's notice: the work it hung under goes on once a turn
           // reads it, like a reply that came back. The notice names only the child;
@@ -1175,6 +1227,7 @@ export function install(rt) {
           if (targetSessionId === undefined && (rt.groupOwners.has(id) || rt.pastOwners?.has(id))) continue
           void rt.deliver({
             fromId: result.info.senderSessionId,
+            ...(result.info.senderName === JOB_SENDER ? { fromName: JOB_SENDER } : {}),
             toId: rt.selfOf(id),
             // A result handed back to the turn's own part, or to the successor part after a switch.
             ...(targetSessionId !== undefined ? { sessionId: targetSessionId } : {}),
@@ -1273,10 +1326,16 @@ export function install(rt) {
         // anything handed on for it is still out, the answer waits; then it goes up with
         // what came back. A failed or stopped turn answers at once.
         const finish = (source, reply) => {
+          if (source.role === 'jobdone') return finishJob(source, reply)
           const work = rt.workOf?.(source)
-          if (!rt.ownsWork?.(rt.selfOf(id), work)) return answer(source, reply)
+          const ended = failure !== undefined || reason?.kind === 'aborted'
+          if (!rt.ownsWork?.(rt.selfOf(id), work)) {
+            if (!ended && expectsReply(source) && !answersUser(source)) followJobs(id, entry, source)
+            return answer(source, reply)
+          }
           const asker = rt.workAsker(work)
-          if (failure !== undefined || reason?.kind === 'aborted') return answer(asker, reply)
+          if (!ended) followJobs(id, entry, asker, work)
+          if (ended) return answer(asker, reply)
           if (rt.waitsWork(work)) return rt.holdWork(work, reply)
           // With what came back, the answer may pass what one message carries.
           const text = rt.answerText(work, reply, name)
@@ -1284,6 +1343,17 @@ export function install(rt) {
           void rt.attachLong(text, `Answer from ${name}.txt`)
             .then(long => tellSender(id, asker, text, long))
             .catch(error => rt.warn('ds-bot: answer from %s not sent: %s', name, error))
+        }
+        // A finished job's turn whose request was already answered: what it says goes to
+        // the asker as an update.
+        const finishJob = (source, reply) => {
+          const follow = jobTurns.get(source.exchangeId)
+          jobTurns.delete(source.exchangeId)
+          if (follow === undefined) return
+          if (failure !== undefined) return tellSender(id, follow.asker, `${name} could not report on the background job it ran for your earlier request: its model call failed (${failureLine(failure)}).`)
+          if (reason?.kind === 'aborted' || reply === '') return
+          followJobs(id, entry, follow.asker)
+          tellSender(id, follow.asker, `${JOB_UPDATE}\n\n${reply}`)
         }
         // A retried turn answers the same waiter or sender, so this one passes nothing on.
         if (!retry && info?.role === 'room') {
