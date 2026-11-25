@@ -149,7 +149,7 @@ test('a direct message from a colleague puts a notice in the Bot chat, not the m
   assert.match(notice, /张三 sent you a direct message on Feishu \(chat oc_dm_zhang; 1 unread\)/)
   assert.match(notice, /feishu_read_chat/)
   assert.doesNotMatch(notice, /contract/, 'the Bot reads the chat itself')
-  assert.match(notice, /lead with the answer or what they must do, in a sentence or two, like a colleague and not a report, with no "xx：" lead-ins; mark a break with \|\|\| to send it as two messages; leave out how you got there and your work with other Bots/)
+  assert.match(notice, /lead with the answer or what they must do, in a sentence or two, like a colleague and not a report, with no "xx：" lead-ins; mark a break with \|\|\| to send it as two messages; leave out how you got there and your work with other Bots; before you send, check that it makes sense to them with only what the chat shows/)
   assert.equal(s.fake.sent.length, 0, 'no pairing request goes back to the colleague')
   assert.equal(s.conn().chats.oc_dm_zhang.title, 'direct message with 张三')
 })
@@ -668,6 +668,22 @@ test('the send tool tells the Bot to sound like a colleague, not a report', asyn
     /Write the way they write in this chat: short and casual when they are, formal when they are\./,
     /Never send a test or placeholder message; when you are not sure of a chat id, find it with feishu_list_chats\./,
     /Bad acknowledgement: .* Good: "好，这就改"/,
+  ]) assert.match(text, rule)
+})
+
+// Replies that answered from the Bot's own context left the person asking what they
+// meant: a result nobody in the group had asked for, a label only the Bot knew.
+test('the send tool tells the Bot to check that the person can follow the reply from the chat', async (t) => {
+  const s = await start()
+  t.after(s.stop)
+  const text = s.rt.teamTools.find(def => def.name === 'feishu_send_message').description
+  for (const rule of [
+    /read it as they will, knowing only what this chat shows them, and ask: would they know what it is about, or would they wonder what you mean\?/,
+    /They did not see your own chat, a task you got elsewhere, another Bot's work, your notes or a talk from days ago\./,
+    /which task or request it answers, which report, item or person you mean, in their terms, not your file names or labels/,
+    /In a group, look with feishu_read_chat at what is in view: when the message it answers has scrolled away or the talk has moved on, quote it with reply_to or name it in a few words\./,
+    /A result nobody asked for here opens with what it is/,
+    /This is context, not process: one short clause, never the back story of how you did it\./,
   ]) assert.match(text, rule)
 })
 
