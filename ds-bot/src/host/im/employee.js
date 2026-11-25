@@ -734,6 +734,7 @@ export function installEmployee(rt, { connections, handleOf, inboxOf, saveInbox,
   const workFolderOf = botId => rt.workDirOf?.({ botId }) ?? rt.teamFolder?.() ?? resolve(rt.defaultTeamFolder?.() ?? rt.home)
   // read_browser stays the last team tool, as the browser module expects.
   const addTool = (def) => {
+    rt.teamTools ??= []
     const at = rt.teamTools.findIndex(tool => tool.name === 'read_browser')
     if (at === -1) rt.teamTools.push(def)
     else rt.teamTools.splice(at, 0, def)

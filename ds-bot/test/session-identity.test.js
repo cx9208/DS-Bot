@@ -102,7 +102,7 @@ function start() {
         hasMore: false,
       }),
     },
-    sessions: { messageProjections: [] },
+    sessions: { messageProjections: [], flush: async () => {} },
     workspaceRegistry: { archiveSession: async () => {} },
   })
   const rt = createRuntime(ctx, { home })

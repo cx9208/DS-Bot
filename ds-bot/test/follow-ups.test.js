@@ -186,7 +186,7 @@ test('a check that hands work on is progress and starts the count again', async 
 
   // The check asks Writer again: while that work is out, no wake; the count starts over.
   emit('a', 'turn/start', { turn: 2 })
-  await tool('message_bot', { to: 'Writer', message: 'where is the nightly report?' }, 'a')
+  await tool('delegate_work', { to: 'Writer', goal: 'where is the nightly report?' }, 'a')
   emit('a', 'turn/end', { turn: 2, reason: { kind: 'completed' } })
   await delay(10)
   assert.equal(followUp.checks, 0)
