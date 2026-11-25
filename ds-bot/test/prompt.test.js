@@ -111,6 +111,9 @@ test('every Bot answers a request with where it stands, asks only what matters, 
     'never present a draft as done',
     '- Ask only about a choice that changes what the user gets and that they have not settled.',
     'that holds for that work until they lift it, also after other messages and when your conversation is condensed or moves on',
+    '- A scheduled task in your own chat is followed until it is finished. If the turn it starts hands nothing on, it counts as finished then.',
+    'once everything is back and its last step is done (such as sending the report), call follow_up done; if it cannot be finished, call follow_up drop with the reason.',
+    'While one is open and nothing you wait for is running, a "[Follow-up check …]" message wakes you: find out where it stands and finish it.',
   ]
   for (const id of ['main', 'worker']) {
     for (const rule of rules) assert.equal(prompt(id).split(rule).length - 1, 1, rule)

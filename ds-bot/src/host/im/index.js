@@ -49,6 +49,7 @@ export function install(rt) {
         connected: `Connected — you can talk to ${values.target} now.`,
         stopped: 'Stopped.',
         turnFailed: `${values.bot} stopped on an error: ${values.reason}. Press Retry on the computer or the phone app, or send a message here to go on.`,
+        followUpStale: `${values.bot} has not finished "${values.title}" (${({ checks: 'checked twice without progress', next: 'the next run of the task started', day: 'open for 24 hours' })[values.reason] ?? values.reason}). It is no longer checked on; please take a look.`,
         idle: 'Nothing is running.',
         stale: 'This card was already answered.',
         noFile: 'This file cannot be sent here; send it on the computer.',
@@ -70,6 +71,7 @@ export function install(rt) {
         connected: `已连接，现在可以和 ${values.target} 说话了。`,
         stopped: '已停下。',
         turnFailed: `${values.bot} 出错停下了：${values.reason}。请在电脑或手机 App 上点「重试」，或在这里再发一条消息让它接着做。`,
+        followUpStale: `${values.bot} 的「${values.title}」还没做完（${({ checks: '检查了两次都没推进', next: '这个任务的下一次已经开始', day: '已经挂了 24 小时' })[values.reason] ?? values.reason}），不会再自动检查了，请你看一下。`,
         idle: '现在没有在做的活。',
         stale: '这张卡已经答过了。',
         noFile: '这个文件发不过去，请在电脑上发。',
@@ -91,6 +93,7 @@ export function install(rt) {
         connected: `已連線，現在可以和 ${values.target} 說話了。`,
         stopped: '已停下。',
         turnFailed: `${values.bot} 出錯停下了：${values.reason}。請在電腦或手機 App 上點「重試」，或在這裡再發一則訊息讓它接著做。`,
+        followUpStale: `${values.bot} 的「${values.title}」還沒做完（${({ checks: '檢查了兩次都沒推進', next: '這個任務的下一次已經開始', day: '已經掛了 24 小時' })[values.reason] ?? values.reason}），不會再自動檢查了，請你看一下。`,
         idle: '現在沒有在做的活。',
         stale: '這張卡已經答過了。',
         noFile: '這個檔案傳不過去，請在電腦上傳。',
@@ -112,6 +115,7 @@ export function install(rt) {
         connected: `接続しました。${values.target} と話せます。`,
         stopped: '停止しました。',
         turnFailed: `${values.bot} がエラーで停止しました：${values.reason}。PC またはスマホアプリで「再試行」を押すか、ここでメッセージを送って続けてください。`,
+        followUpStale: `${values.bot} の「${values.title}」がまだ終わっていません（${({ checks: '2 回確認しても進んでいません', next: 'このタスクの次の実行が始まりました', day: '24 時間経過しました' })[values.reason] ?? values.reason}）。自動の確認は止めました。確認してください。`,
         idle: '実行中のタスクはありません。',
         stale: 'このカードは回答済みです。',
         noFile: 'このファイルはここでは送信できません。PC から送信してください。',
@@ -133,6 +137,7 @@ export function install(rt) {
         connected: `연결되었습니다. 이제 ${values.target}와(과) 대화할 수 있습니다.`,
         stopped: '중지되었습니다.',
         turnFailed: `${values.bot}이(가) 오류로 멈췄습니다: ${values.reason}. 컴퓨터나 휴대폰 앱에서 다시 시도를 누르거나, 여기에서 메시지를 보내 이어서 하게 해 주세요.`,
+        followUpStale: `${values.bot}의 "${values.title}"이(가) 아직 끝나지 않았습니다(${({ checks: '두 번 확인했지만 진행이 없습니다', next: '이 작업의 다음 실행이 시작되었습니다', day: '24시간이 지났습니다' })[values.reason] ?? values.reason}). 더 이상 자동으로 확인하지 않으니 확인해 주세요.`,
         idle: '진행 중인 작업이 없습니다.',
         stale: '이미 응답한 카드입니다.',
         noFile: '이 파일은 여기서 보낼 수 없습니다. 컴퓨터에서 보내 주세요.',
@@ -1599,6 +1604,19 @@ export function install(rt) {
     for (const { chatKey, chat } of targets) sendTo(origin.conn, chatKey, { key: chatKey, kind: chat.kind, title: chat.title }, body)
   }
 
+  // A Bot's follow-up is no longer checked on: a digital employee tells its owners,
+  // another Bot the IM chat the user last wrote to it from.
+  rt.imFollowUpStale = (botId, values) => {
+    if (rt.readOnly() !== undefined) return
+    const body = text('followUpStale', values)
+    for (const conn of Object.values(connections())) {
+      if (!isEmployee(conn) || conn.botId !== botId) continue
+      for (const { chatKey, chat } of employee.ownerChats(conn)) sendTo(conn, chatKey, { key: chatKey, kind: chat.kind, title: chat.title }, body)
+    }
+    const origin = resolveOrigin(lastAsked.get(botId))
+    if (origin !== undefined && !isEmployee(origin.conn)) sendTo(origin.conn, origin.chatKey, { key: origin.chatKey, kind: origin.chat.kind, title: origin.chat.title }, body)
+  }
+
   rt.onRoomLine((room, line) => {
     if (line.botId === undefined || line.kind !== undefined || typeof line.text !== 'string' || line.text.trim() === '') return
     const origin = originOf(room.sessionId ?? room.id)
@@ -1648,6 +1666,7 @@ export function install(rt) {
       failedOrigins.clear()
       lastAsked.clear()
       delete rt.imTurnFailed
+      delete rt.imFollowUpStale
       employee.stop()
       return Promise.all([...runners.keys()].map(stop)).then(async () => {
         for (const held of runtimes.values()) if (held.timer !== undefined) clearTimeout(held.timer)

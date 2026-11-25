@@ -596,6 +596,10 @@ export function install(rt) {
             await rt.save()
           }
           return ok(true)
+        case 'follow-up-seen':
+          await rt.load()
+          if (rt.seenFollowUp?.(String(body.botId ?? ''), String(body.id ?? '')) === true) await rt.save()
+          return ok(view())
         case 'secret-set':
         case 'secret-allow':
         case 'secret-cancel':

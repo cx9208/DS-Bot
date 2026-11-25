@@ -76,3 +76,4 @@
 | [移动端客户端 API](2026-10-24-mobile-api.md) | 自己画界面的客户端（手机）用的接口：握手和版本、群聊条目、提醒和补发、头像按引用取、直接改记忆、单个 Bot 的用量 |
 | [Office 文档](2026-10-27-office-documents.md) | Bot 离线处理 .docx/.pptx/.xlsx：应用带的 payload、`office.js` 命令行、office 路由换成带 `office-tools` 的版本 |
 | [连接器](2026-11-04-connectors.md) | 通用连接器引擎、OAuth、网关、邮箱 |
+| [任务跟进](2026-11-25-task-follow-ups.md) | 定时任务和 Bot 自己挂的长活在做完前一直挂着；Bot 空闲、什么都没在等满 20 分钟就叫醒它检查；连续两次没进展就停下并告诉用户；`follow_up` 工具 |

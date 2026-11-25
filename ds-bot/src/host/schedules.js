@@ -30,6 +30,24 @@ export function reminderText(text) {
   return lines.length === 0 ? text : lines.map(prompt => `[Scheduled task] ${prompt}`).join('\n')
 }
 
+// Each task a due reminder carries: its id, the occurrence that fired and its prompt.
+// A reminder framing this module cannot read carries none.
+export function reminderEntries(text) {
+  const entries = []
+  try {
+    const one = /^reminder_prompt_json: (.*)$/m.exec(text)
+    if (one) {
+      const id = /^schedule_id_json: (.*)$/m.exec(text)
+      entries.push({ scheduleId: id ? JSON.parse(id[1]) : undefined, occurrenceAt: /^occurrence_at: (.*)$/m.exec(text)?.[1]?.trim(), prompt: JSON.parse(one[1]) })
+    }
+    const batch = /^reminders_json: (.*)$/m.exec(text)
+    if (batch) for (const entry of JSON.parse(batch[1])) entries.push({ scheduleId: entry.schedule_id, occurrenceAt: entry.occurrence_at, prompt: entry.reminder_prompt })
+  } catch {
+    return []
+  }
+  return entries.filter(entry => typeof entry.prompt === 'string' && entry.prompt.trim() !== '')
+}
+
 // The create request that gives a stored record its timing again, for a move.
 function requestOf(record) {
   const base = { title: record.title, prompt: record.prompt }
@@ -246,5 +264,12 @@ export function install(rt) {
     return { ...result, value: { ...result.value, items, shown: items.length, total: positions.length, limit, offset } }
   })
 
-  Object.assign(rt, { scheduleEndpoint: (endpoint, body) => endpoints[endpoint](body ?? {}), moveSchedules })
+  // The name a task was given, for what a Bot reads about it.
+  const scheduleTitle = async (id) => {
+    if (service === null || id === undefined) return undefined
+    const entry = (await service.catalog()).find(item => item.id === id)
+    return typeof entry?.title === 'string' && entry.title.trim() !== '' ? entry.title.trim() : undefined
+  }
+
+  Object.assign(rt, { scheduleEndpoint: (endpoint, body) => endpoints[endpoint](body ?? {}), moveSchedules, scheduleTitle })
 }

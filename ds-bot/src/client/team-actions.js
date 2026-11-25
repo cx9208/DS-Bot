@@ -164,6 +164,7 @@ export function teamActions({ call, after, partFor, roster, ui, live, cards, hel
     dismissQuestion: sessionId => after(call('dismiss-question', { sessionId })),
     answerView: (sessionId, viewId, action, values) => after(call('view-reply', { sessionId: partFor(sessionId), viewId, action, values })),
     dismissView: sessionId => after(call('dismiss-view', { sessionId: partFor(sessionId) })),
+    seenFollowUp: (botId, id) => after(call('follow-up-seen', { botId, id })),
     deleteBtw: (sessionId, cardId) => after(call('btw-delete', { sessionId, cardId })),
     answerApproval: (id, choice) => after(call('approval-answer', { id, choice })),
     computerSetEnabled: enabled => after(call('computer-set-enabled', { enabled })),
