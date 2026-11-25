@@ -101,7 +101,9 @@ export function install(rt) {
     const tags = [bot.role, section ? `section "${section}"` : '', model ? `model ${model}` : '', bot.workDir ? `works in ${bot.workDir}` : '', rt.isMain(bot.id) ? 'Main Bot' : '', bot.private === true ? 'private' : '', bot.id === self ? 'you' : ''].filter(Boolean).join(', ')
     const job = bot.instructions ? ` — ${bot.instructions.split('\n')[0].slice(0, 120)}` : ''
     const now = bot.id === self ? '' : `\n  now: ${rt.statusOf(bot.id)}`
-    return `- ${bot.name}${tags ? ` (${tags})` : ''}${job}${now}`
+    const open = rt.openFollowUps?.(bot.id) ?? []
+    const follow = open.length === 0 ? '' : `\n  follow-ups open: ${open.map(item => item.title).join('; ')}`
+    return `- ${bot.name}${tags ? ` (${tags})` : ''}${job}${now}${follow}`
   }
   // The Bots and group chats list_bots shows: the whole team, one Bot, one group's
   // members, or one Bot that must be in that group.

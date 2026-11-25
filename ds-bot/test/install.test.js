@@ -67,6 +67,7 @@ test('apply registers listeners and effects in a fixed order', (t) => {
     'effect ds-bot: group rounds',
     'effect ds-bot: group step lines',
     'on llm/stream',
+    'effect ds-bot: follow-up checks',
     'on agent/created',
     'on agent/disposed',
     'on commands/change',

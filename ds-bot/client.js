@@ -1041,6 +1041,12 @@ var JA = {
   "{name} was cut off by a restart again and stopped": "{name} の作業が再び再起動で中断されたため、停止しました",
   "Picked up its work after a restart": "再起動後に作業を再開しました",
   "Profile updated": "プロフィールを更新しました",
+  "Checking on unfinished work": "未完了の作業を確認中",
+  "Not finished: {title}": "未完了：{title}",
+  "Checked twice without progress, so it is no longer checked on.": "2 回確認しても進まなかったため、自動確認を止めました。",
+  "The next run of its scheduled task started.": "この定期タスクの次の実行が始まりました。",
+  "Open for 24 hours without being marked done.": "完了にされないまま 24 時間経過しました。",
+  "Got it": "了解",
   "Asked to make the tool call it wrote as text": "ツール呼び出しがテキストとして出力されたため、再実行を依頼しました",
   "Went on after the failed turn": "前回のターンが失敗したため、作業を続行しました",
   "A Bot": "Bot",
@@ -3495,6 +3501,12 @@ var KO = {
   "{name} was cut off by a restart again and stopped": "{name}의 작업이 재시작으로 다시 중단되어 멈췄습니다",
   "Picked up its work after a restart": "재시작 후 이전 작업을 이어서 진행합니다",
   "Profile updated": "프로필 업데이트됨",
+  "Checking on unfinished work": "끝나지 않은 작업 확인 중",
+  "Not finished: {title}": "끝나지 않음: {title}",
+  "Checked twice without progress, so it is no longer checked on.": "두 번 확인했지만 진행이 없어 더 이상 확인하지 않습니다.",
+  "The next run of its scheduled task started.": "예약 작업의 다음 실행이 시작되었습니다.",
+  "Open for 24 hours without being marked done.": "완료로 표시되지 않은 채 24시간이 지났습니다.",
+  "Got it": "확인",
   "Asked to make the tool call it wrote as text": "도구 호출을 텍스트로 작성하여 다시 호출하도록 요청했습니다",
   "Went on after the failed turn": "이전 차례 실패 후 작업을 이어서 진행했습니다",
   "A Bot": "Bot",
@@ -5965,6 +5977,12 @@ var ES = {
   "{name} was cut off by a restart again and stopped": "{name} volvió a interrumpirse por un reinicio y se detuvo",
   "Picked up its work after a restart": "Retomó su trabajo tras un reinicio",
   "Profile updated": "Perfil actualizado",
+  "Checking on unfinished work": "Revisando trabajo sin terminar",
+  "Not finished: {title}": "Sin terminar: {title}",
+  "Checked twice without progress, so it is no longer checked on.": "Se revisó dos veces sin avances, así que ya no se revisa.",
+  "The next run of its scheduled task started.": "Empezó la siguiente ejecución de su tarea programada.",
+  "Open for 24 hours without being marked done.": "Abierto 24 horas sin marcarse como terminado.",
+  "Got it": "Entendido",
   "Asked to make the tool call it wrote as text": "Se le pidió ejecutar la llamada a herramienta que escribió como texto",
   "Went on after the failed turn": "Continuó tras el turno fallido",
   "A Bot": "Un Bot",
@@ -8406,6 +8424,12 @@ var FR = {
   "{name} was cut off by a restart again and stopped": "{name} a de nouveau été interrompu par un redémarrage et s’est arrêté",
   "Picked up its work after a restart": "A repris son travail après un redémarrage",
   "Profile updated": "Profil mis à jour",
+  "Checking on unfinished work": "Vérifie un travail inachevé",
+  "Not finished: {title}": "Inachevé : {title}",
+  "Checked twice without progress, so it is no longer checked on.": "Vérifié deux fois sans progrès, il n’est donc plus vérifié.",
+  "The next run of its scheduled task started.": "La prochaine exécution de sa tâche planifiée a commencé.",
+  "Open for 24 hours without being marked done.": "Ouvert depuis 24 heures sans être marqué comme terminé.",
+  "Got it": "Compris",
   "Asked to make the tool call it wrote as text": "Invité à exécuter l’appel d’outil qu’il avait écrit en texte",
   "Went on after the failed turn": "A repris après le tour en échec",
   "A Bot": "Un Bot",
@@ -10860,6 +10884,12 @@ var DE = {
   "{name} was cut off by a restart again and stopped": "{name} wurde erneut durch einen Neustart unterbrochen und hat gestoppt",
   "Picked up its work after a restart": "Hat die Arbeit nach einem Neustart wieder aufgenommen",
   "Profile updated": "Profil aktualisiert",
+  "Checking on unfinished work": "Prüft unerledigte Arbeit",
+  "Not finished: {title}": "Nicht erledigt: {title}",
+  "Checked twice without progress, so it is no longer checked on.": "Zweimal ohne Fortschritt geprüft, daher wird nicht mehr nachgefragt.",
+  "The next run of its scheduled task started.": "Der nächste Lauf der geplanten Aufgabe hat begonnen.",
+  "Open for 24 hours without being marked done.": "Seit 24 Stunden offen, ohne als erledigt markiert zu sein.",
+  "Got it": "Verstanden",
   "Asked to make the tool call it wrote as text": "Aufgefordert, den als Text geschriebenen Tool-Aufruf regulär auszuführen",
   "Went on after the failed turn": "Hat nach dem fehlgeschlagenen Durchgang weitergemacht",
   "A Bot": "Ein Bot",
@@ -13325,6 +13355,12 @@ var ZH = {
   "{name} was cut off by a restart again and stopped": "{name} 的工作又被重启打断，已停下",
   "Picked up its work after a restart": "重启后接着做之前的工作",
   "Profile updated": "资料已更新",
+  "Checking on unfinished work": "检查没做完的工作",
+  "Not finished: {title}": "还没做完：{title}",
+  "Checked twice without progress, so it is no longer checked on.": "检查了两次都没推进，不会再自动检查了。",
+  "The next run of its scheduled task started.": "这个定时任务的下一次已经开始了。",
+  "Open for 24 hours without being marked done.": "挂了 24 小时还没标成做完。",
+  "Got it": "知道了",
   "Asked to make the tool call it wrote as text": "工具调用被写成了文字，已让它重新调用",
   "Went on after the failed turn": "上一轮失败后，已让它接着做",
   "A Bot": "一个 Bot",
@@ -14603,8 +14639,8 @@ function bodyOf(def, paint, flat = false) {
     return "";
   }
 }
-var eyeMarkup = ([cx, cy, w, h73, tilt]) => `<g transform="translate(${cx} ${cy}) rotate(${tilt})"><rect class="bt-eye" x="${-w / 2}" y="${-h73 / 2}" width="${w}" height="${h73}" rx="${w / 2}"/></g>`;
-var happyEyeMarkup = ([cx, cy, w, h73, tilt]) => `<g transform="translate(${cx} ${cy}) rotate(${tilt})"><path class="bt-eye-happy" opacity="0" d="M${-w * 0.62} ${h73 * 0.14}Q0 ${-h73 * 0.42} ${w * 0.62} ${h73 * 0.14}" fill="none" stroke="#000" stroke-width="${w * 0.5}" stroke-linecap="round"/></g>`;
+var eyeMarkup = ([cx, cy, w, h74, tilt]) => `<g transform="translate(${cx} ${cy}) rotate(${tilt})"><rect class="bt-eye" x="${-w / 2}" y="${-h74 / 2}" width="${w}" height="${h74}" rx="${w / 2}"/></g>`;
+var happyEyeMarkup = ([cx, cy, w, h74, tilt]) => `<g transform="translate(${cx} ${cy}) rotate(${tilt})"><path class="bt-eye-happy" opacity="0" d="M${-w * 0.62} ${h74 * 0.14}Q0 ${-h74 * 0.42} ${w * 0.62} ${h74 * 0.14}" fill="none" stroke="#000" stroke-width="${w * 0.5}" stroke-linecap="round"/></g>`;
 var maskBox = (size) => `maskUnits="userSpaceOnUse" x="${-size}" y="${-size}" width="${size * 3}" height="${size * 3}"`;
 var holes = (def, eyes) => `<rect x="${-def.size}" y="${-def.size}" width="${def.size * 3}" height="${def.size * 3}" fill="#fff"/>${eyes}`;
 var MASK_ID = "%MASK%";
@@ -14883,6 +14919,7 @@ function teamActions({ call: call2, after, partFor, roster, ui: ui2, live, cards
     dismissQuestion: (sessionId) => after(call2("dismiss-question", { sessionId })),
     answerView: (sessionId, viewId, action, values) => after(call2("view-reply", { sessionId: partFor(sessionId), viewId, action, values })),
     dismissView: (sessionId) => after(call2("dismiss-view", { sessionId: partFor(sessionId) })),
+    seenFollowUp: (botId, id) => after(call2("follow-up-seen", { botId, id })),
     deleteBtw: (sessionId, cardId) => after(call2("btw-delete", { sessionId, cardId })),
     answerApproval: (id, choice) => after(call2("approval-answer", { id, choice })),
     computerSetEnabled: (enabled) => after(call2("computer-set-enabled", { enabled })),
@@ -15617,12 +15654,12 @@ function liveSprings(apply2) {
     const dt = Math.min(0.5, Math.max(1e-3, (now - last) / 1e3));
     last = now;
     const steps = Math.ceil(dt * 240);
-    const h73 = dt / steps;
+    const h74 = dt / steps;
     let moving = false;
     for (const [key, value] of values) {
       for (let index = 0; index < steps; index += 1) {
-        value.v += (-value.k * (value.x - value.to) - value.c * value.v) * h73;
-        value.x += value.v * h73;
+        value.v += (-value.k * (value.x - value.to) - value.c * value.v) * h74;
+        value.x += value.v * h74;
       }
       if (Math.abs(value.x - value.to) < 0.05 && Math.abs(value.v) < 1) {
         value.x = value.to;
@@ -28815,6 +28852,7 @@ function TriggerCell({ node, sessionId, useRoster, useSessions, useTurnClock, us
       if (source.role === "kickoff" || source.role === "room" || source.role === "goal") return null;
       if (source.role === "secret" || deferred) return null;
       if (source.role === "update") return (0, import_react34.createElement)("div", { className: "bt-event" }, t("Profile updated"));
+      if (source.role === "followup") return (0, import_react34.createElement)("div", { className: "bt-event" }, t("Checking on unfinished work"));
       if (source.role === "post") {
         if (source.logged !== void 0) return null;
         if (source.failed !== void 0 || source.resumed === true || source.stopped === true || source.done === true) return null;
@@ -45114,6 +45152,45 @@ var QUEUE_CSS = `
 .bt-queue-action:disabled{cursor:default;opacity:.45}
 `;
 
+// src/client/follow-up-dock.js
+var import_react75 = require("react");
+var REASONS = {
+  checks: () => t("Checked twice without progress, so it is no longer checked on."),
+  next: () => t("The next run of its scheduled task started."),
+  day: () => t("Open for 24 hours without being marked done.")
+};
+var staleFollowUps = (bot) => (bot?.followUps ?? []).filter((item) => item.status === "stale" && item.seen !== true);
+function FollowUpDock({ sessionId, useRoster, actions }) {
+  const bot = useRoster((value) => value.byId?.[sessionId] ?? Object.values(value.byId ?? {}).find((entry) => entry?.sessionId === sessionId));
+  const titleId = (0, import_react75.useId)();
+  const stale = staleFollowUps(bot);
+  if (stale.length === 0 || actions.seenFollowUp === void 0) return null;
+  const item = stale[0];
+  return (0, import_react75.createElement)(
+    "div",
+    { className: "bt-q-dock" },
+    (0, import_react75.createElement)(
+      "section",
+      { className: "bt-q bt-q-raised", role: "group", "aria-labelledby": titleId },
+      (0, import_react75.createElement)(
+        "div",
+        { className: "bt-q-head" },
+        (0, import_react75.createElement)(
+          "div",
+          { className: "bt-q-text" },
+          (0, import_react75.createElement)("p", { className: "bt-q-title", id: titleId }, t("Not finished: {title}", { title: item.title })),
+          (0, import_react75.createElement)("div", { className: "bt-q-detail" }, (REASONS[item.reason] ?? REASONS.checks)())
+        )
+      ),
+      (0, import_react75.createElement)(
+        "div",
+        { className: "bt-q-foot" },
+        (0, import_react75.createElement)("button", { type: "button", className: "bt-q-submit", onClick: () => void Promise.resolve(actions.seenFollowUp(bot.id, item.id)).catch((error) => actions.reportError?.(error, "follow-up")) }, t("Got it"))
+      )
+    )
+  );
+}
+
 // src/client/approval-notices.js
 function noticeApprovals({ work, roster, shownSession, openSession, since = Date.now() }) {
   if (typeof window !== "undefined" && typeof window.dsBotApp?.notify === "function") return () => {
@@ -45337,7 +45414,7 @@ function singleFlight(map, key, run2) {
 }
 
 // src/client/text-annotation.js
-var import_react75 = require("react");
+var import_react76 = require("react");
 var quoteMarkdown = (text) => text.replace(/\r\n?/gu, "\n").split("\n").map((line) => `> ${line}`).join("\n");
 var withAnnotation = (text, annotation) => annotation.trim() ? `${text}
 
@@ -45350,23 +45427,23 @@ function insertAnnotation(inputActions, text, annotation) {
 function TextSelectionAction({ sessionId, dismiss, readText, clearSelection, inputActions, useSession, useRoster, actions, t: hostT }) {
   const enabled = useSession((state) => !state.removed && (state.subagent === null || state.subagent.address.mode === "continuable" && state.subagent.parentAvailable === true));
   const team = useRoster((state) => state.byId[sessionId] !== void 0 || state.roomsById[sessionId] !== void 0);
-  const [editing, setEditing] = (0, import_react75.useState)(false);
-  const [excerpt, setExcerpt] = (0, import_react75.useState)(null);
-  const [annotation, setAnnotation] = (0, import_react75.useState)("");
-  const [sending, setSending] = (0, import_react75.useState)(false);
-  const [closing, setClosing] = (0, import_react75.useState)(false);
-  const field = (0, import_react75.useRef)(null);
-  const pending = (0, import_react75.useRef)(false);
-  const closeTimer = (0, import_react75.useRef)(null);
-  (0, import_react75.useEffect)(() => {
+  const [editing, setEditing] = (0, import_react76.useState)(false);
+  const [excerpt, setExcerpt] = (0, import_react76.useState)(null);
+  const [annotation, setAnnotation] = (0, import_react76.useState)("");
+  const [sending, setSending] = (0, import_react76.useState)(false);
+  const [closing, setClosing] = (0, import_react76.useState)(false);
+  const field = (0, import_react76.useRef)(null);
+  const pending = (0, import_react76.useRef)(false);
+  const closeTimer = (0, import_react76.useRef)(null);
+  (0, import_react76.useEffect)(() => {
     if (!enabled) dismiss();
   }, [enabled, dismiss]);
-  (0, import_react75.useEffect)(() => {
+  (0, import_react76.useEffect)(() => {
     if (!team || !enabled || !editing) return;
     field.current?.focus();
     if (typeof window !== "undefined") window.dispatchEvent(new Event("resize"));
   }, [team, enabled, editing]);
-  (0, import_react75.useEffect)(() => () => clearTimeout(closeTimer.current), []);
+  (0, import_react76.useEffect)(() => () => clearTimeout(closeTimer.current), []);
   if (!enabled) return null;
   const close = () => {
     clearSelection();
@@ -45439,7 +45516,7 @@ function TextSelectionAction({ sessionId, dismiss, readText, clearSelection, inp
     else void send();
   };
   if (!team) {
-    return (0, import_react75.createElement)("button", {
+    return (0, import_react76.createElement)("button", {
       type: "button",
       className: "bt-quote-plain",
       "aria-label": hostT("quote.add"),
@@ -45448,17 +45525,17 @@ function TextSelectionAction({ sessionId, dismiss, readText, clearSelection, inp
     }, hostT("quote.add"));
   }
   if (!editing) {
-    return (0, import_react75.createElement)(
+    return (0, import_react76.createElement)(
       "div",
       { className: "bt-selection-actions" },
-      (0, import_react75.createElement)("button", {
+      (0, import_react76.createElement)("button", {
         type: "button",
         className: "bt-selection-action",
         "aria-label": hostT("quote.add"),
         onPointerDown: (event) => event.preventDefault(),
         onClick: quoteOnly
       }, hostT("quote.add")),
-      (0, import_react75.createElement)("button", {
+      (0, import_react76.createElement)("button", {
         type: "button",
         className: "bt-selection-action bt-quote-annotate",
         "aria-label": t("Annotate"),
@@ -45467,12 +45544,12 @@ function TextSelectionAction({ sessionId, dismiss, readText, clearSelection, inp
       }, t("Annotate"))
     );
   }
-  return (0, import_react75.createElement)(
+  return (0, import_react76.createElement)(
     "section",
     { className: "bt-annotation", "aria-label": t("Annotate quote"), "data-leaving": closing || void 0, onPointerDown: (event) => event.stopPropagation() },
-    (0, import_react75.createElement)("label", { className: "bt-annotation-label", htmlFor: "bt-annotation-field" }, t("Annotation")),
-    (0, import_react75.createElement)("blockquote", { className: "bt-annotation-quote" }, quoteText()),
-    (0, import_react75.createElement)("textarea", {
+    (0, import_react76.createElement)("label", { className: "bt-annotation-label", htmlFor: "bt-annotation-field" }, t("Annotation")),
+    (0, import_react76.createElement)("blockquote", { className: "bt-annotation-quote" }, quoteText()),
+    (0, import_react76.createElement)("textarea", {
       id: "bt-annotation-field",
       ref: field,
       value: annotation,
@@ -45483,11 +45560,11 @@ function TextSelectionAction({ sessionId, dismiss, readText, clearSelection, inp
       onChange: (event) => setAnnotation(event.target.value),
       onKeyDown
     }),
-    (0, import_react75.createElement)(
+    (0, import_react76.createElement)(
       "div",
       { className: "bt-annotation-actions" },
-      (0, import_react75.createElement)("button", { type: "button", className: "bt-annotation-add", disabled: sending || closing, onClick: add, title: t("Add quote and annotation to the composer · Enter") }, t("Add")),
-      (0, import_react75.createElement)("button", { type: "button", className: "bt-annotation-send", disabled: sending || closing, onClick: () => void send(), title: t("Send quote and annotation · Ctrl+Enter") }, sending ? t("Sending…") : t("Send"))
+      (0, import_react76.createElement)("button", { type: "button", className: "bt-annotation-add", disabled: sending || closing, onClick: add, title: t("Add quote and annotation to the composer · Enter") }, t("Add")),
+      (0, import_react76.createElement)("button", { type: "button", className: "bt-annotation-send", disabled: sending || closing, onClick: () => void send(), title: t("Send quote and annotation · Ctrl+Enter") }, sending ? t("Sending…") : t("Send"))
     )
   );
 }
@@ -46704,6 +46781,7 @@ function apply(ctx) {
     () => shadow("conversation.input.dock", { id: "bot-secret", order: -90, inject: face }, SecretDock),
     () => shadow("conversation.input.dock", { id: "bot-connector", order: -89, inject: face }, ConnectorDock),
     () => shadow("conversation.input.dock", { id: "bot-mail", order: -88, inject: face }, MailDock),
+    () => shadow("conversation.input.dock", { id: "bot-follow-up", order: -86, inject: face }, FollowUpDock),
     () => shadow("conversation.input.dock", { id: "bot-handoff", order: -85, inject: face }, HandoffDock),
     () => shadow("conversation.input.dock", { id: "bot-computer-handoff", order: -84, inject: face }, ComputerHandoffDock),
     () => shadow("conversation.input.dock", { id: "bot-computer-app", order: -83, inject: face }, AppAccessDock),

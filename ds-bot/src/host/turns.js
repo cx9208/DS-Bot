@@ -1093,6 +1093,8 @@ export function install(rt) {
         } else if (source?.kind === 'schedule' && rt.roomOf(id)) {
           // A group's scheduled task reaches the group as the user's message.
           queueRoomMessage(rt.roomOf(id).id, { text: reminderText(textOf(event.data.content)) })
+        } else if (source?.kind === 'schedule' && rt.chatOwners.has(id)) {
+          rt.followUpScheduled?.(id, textOf(event.data.content))
         } else if (source?.kind === REFERENCE_KIND && rt.roomOf(id)) {
           attachReference(roomInbox.get(rt.roomOf(id).id), source, textOf(event.data.content))
         } else if (source?.kind === 'tool-jobs') {
@@ -1125,7 +1127,10 @@ export function install(rt) {
             queueRoomMessage(rt.roomOf(id).id, { text: textOf(event.data.content), ...(images.length > 0 ? { images } : {}), ...(files.length > 0 ? { files } : {}), ...(viaOf(source) ? { via: viaOf(source) } : {}) })
           }
           const own = rt.chatOwners.get(id)
-          if (own !== undefined) rt.userWrote(own)
+          if (own !== undefined) {
+            rt.userWrote(own)
+            rt.followUpUserWrote?.(own)
+          }
           // Any user message answers or supersedes the open question card and view card.
           let dropped = false
           if (state.questions[id] !== undefined) {
@@ -1401,6 +1406,7 @@ export function install(rt) {
           }).catch(error => rt.warn('ds-bot: deferred request delivery failed: %s', error))
         }
         if (rt.groupOwners.has(id)) void rt.goalSettled?.(rt.roomOf(rt.groupOwners.get(id).roomId)).catch(error => rt.warn('ds-bot: goal settle in %s failed: %s', id, error))
+        if (owner !== undefined && watched && !retry) rt.followUpTurnEnded?.(id, { ended: failure !== undefined || reason?.kind === 'aborted' })
         break
       }
     }
@@ -1479,5 +1485,8 @@ export function install(rt) {
     }, 'ds-bot: prompt rejection reasons')
   }
 
-  Object.assign(rt, { live, liveOf, roomWaiters, roomProgress, roomInbox, activityView, workView, roomWorkView, turnsView, steeredView, callDetail, doingOf, stopRoomTurn, stopChat, releaseBot, unblockBots, resumeBot, markSteerCut, hasSubagents, stopSubagents, adoptLiveWork })
+  // The jobs this module saw start and not settle; steer.js asks DSH's job service.
+  const jobsSeenRunning = sessionId => jobsRunning.get(sessionId)?.size ?? 0
+
+  Object.assign(rt, { jobsSeenRunning, live, liveOf, roomWaiters, roomProgress, roomInbox, activityView, workView, roomWorkView, turnsView, steeredView, callDetail, doingOf, stopRoomTurn, stopChat, releaseBot, unblockBots, resumeBot, markSteerCut, hasSubagents, stopSubagents, adoptLiveWork })
 }

@@ -719,6 +719,8 @@ export function TriggerCell({ node, sessionId, useRoster, useSessions, useTurnCl
       // A profile notice is the user's edit landing in the Bot's chat, not a peer
       // message: show it as an event, with no exchange to open.
       if (source.role === 'update') return h('div', { className: 'bt-event' }, t('Profile updated'))
+      // DS Bot woke the Bot to check on work it has not marked done.
+      if (source.role === 'followup') return h('div', { className: 'bt-event' }, t('Checking on unfinished work'))
       if (source.role === 'post') {
         // A post logged into a running round already shows there, not again as a trigger.
         if (source.logged !== undefined) return null
