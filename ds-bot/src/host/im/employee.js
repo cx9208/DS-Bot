@@ -43,7 +43,7 @@ const SEMICOLON = '；'
 const MESSAGES_MAX = 2
 const IM_WORDS = 100
 const IM_WORDS_TWO = 150
-const ACK_WORDS = 20
+const ACK_WORDS = 30
 const CODE = /```[\s\S]*?(?:```|$)|`[^`\n]*`/g
 // A sentence that opens with a short lead-in and a colon ("结论一句：", "提醒一句：")
 // reads like a report. The prompt rule alone did not stop it, so a send is checked. A
