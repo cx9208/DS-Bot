@@ -839,6 +839,8 @@ test('a Main Bot is asked to review a proposal and approves it with review_learn
   assert.match(text, /Run the release checks\./)
   const proposal = Object.values(runtime.learningState().proposals)[0]
   assert.match(text, new RegExp(`review_learning, id "${proposal.id}"`))
+  // Marked once the request was handed over, which is after the prompt arrives.
+  await until(() => runtime.learningState().proposals[proposal.id].reviewAsked !== undefined)
   assert.equal(runtime.learningState().proposals[proposal.id].reviewAsked.botId, 'm1')
   await settle()
   assert.equal(runtime.prompts.length, 1, 'asked once')
