@@ -21,6 +21,9 @@ const READ_DEFAULT = 20
 const READ_MAX = 50
 const LINE_MAX = 2000
 const TRIGGERS_KEPT = 5
+// What a trigger said, kept for memory recall: the notice does not carry it.
+const SAID_MAX = 1000
+const SAID_KEPT = 200
 const SEND_MAX = 20_000
 // Quick messages from one person settle into one notice: wait this long after the
 // latest, and never longer than the max after the first. Groups talk slower.
@@ -260,16 +263,25 @@ export function installEmployee(rt, { connections, handleOf, inboxOf, saveInbox,
   // conn id + chat id → the timer that waits for a burst of messages to end.
   const settling = new Map()
 
-  const steerIn = async (sessionId, text) => {
+  // Memory recall searches what the people wrote, not the notice that only names them.
+  // Their words stay in memory only, never in the inbox the IM module writes to disk.
+  const said = new Map()
+  const noticeId = (triggers) => {
+    const requestId = `imnote:feishu:${randomUUID()}`
+    const words = triggers.map(entry => said.get(entry.messageId)).filter(Boolean)
+    if (words.length > 0) rt.setRecallQuery?.(requestId, words.join('\n'))
+    return requestId
+  }
+  const steerIn = async (sessionId, text, triggers) => {
     const agent = await rt.resolveAgent(sessionId)
-    agent.steer(createUserMessage({ content: [{ type: 'text', text }], source: { kind: 'user', rpcId: `imnote:feishu:${randomUUID()}` } }))
+    agent.steer(createUserMessage({ content: [{ type: 'text', text }], source: { kind: 'user', rpcId: noticeId(triggers) } }))
     await rt.ctx.sessions?.flush?.(agent.session)
   }
   // A Bot that is working sees the news at once, the way a person sees a message
   // pop up, and decides whether to break off for it.
   const steer = async (sessionId, conn, chatKey, entry) => {
     const text = reading.get(sessionId)?.has(chatKey) ? steerNotice({ chatKey, ...entry }) : busyNotice({ chatKey, ...entry })
-    await steerIn(sessionId, text)
+    await steerIn(sessionId, text, entry.triggers)
     let chats = steered.get(sessionId)
     if (chats === undefined) steered.set(sessionId, chats = new Map())
     chats.set(`${conn.id}\n${chatKey}`, { connId: conn.id, chatKey })
@@ -281,7 +293,7 @@ export function installEmployee(rt, { connections, handleOf, inboxOf, saveInbox,
     await rt.sendUser({
       sessionId: conn.botId,
       content: [{ type: 'text', text: notice({ chatKey, ...entry }) }],
-      requestId: `imnote:feishu:${randomUUID()}`,
+      requestId: noticeId(entry.triggers),
     })
   }
 
@@ -425,13 +437,13 @@ export function installEmployee(rt, { connections, handleOf, inboxOf, saveInbox,
     const sessionId = rt.chatOf(conn.botId)
     if (busy(sessionId)) {
       try {
-        await steerIn(sessionId, text)
+        await steerIn(sessionId, text, held.triggers)
         return
       } catch (error) {
         rt.warn?.('ds-bot: feishu reminder could not join the running turn: %s', error?.message ?? error)
       }
     }
-    await rt.sendUser({ sessionId: conn.botId, content: [{ type: 'text', text }], requestId: `imnote:feishu:${randomUUID()}` })
+    await rt.sendUser({ sessionId: conn.botId, content: [{ type: 'text', text }], requestId: noticeId(held.triggers) })
   }
 
   // ------------------------------------------------------- seen, own, followed
@@ -515,6 +527,11 @@ export function installEmployee(rt, { connections, handleOf, inboxOf, saveInbox,
     entry.title = title
     const request = { name, id: msg.sender.id, messageId: msg.messageId, at: Date.now(), how: kind === 'direct' ? 'direct' : inThread ? 'thread' : 'mention' }
     entry.triggers = [...entry.triggers, request].slice(-TRIGGERS_KEPT)
+    const words = typeof msg.text === 'string' ? msg.text.trim().slice(0, SAID_MAX) : ''
+    if (words !== '' && msg.messageId) {
+      said.set(msg.messageId, words)
+      while (said.size > SAID_KEPT) said.delete(said.keys().next().value)
+    }
     awaitResponse(conn, chatKey, kind, request)
     const talk = talkOf(conn, chatKey, kind)
     talk.asks = [...openAsks(talk), request].slice(-TRIGGERS_KEPT)
@@ -634,6 +651,7 @@ export function installEmployee(rt, { connections, handleOf, inboxOf, saveInbox,
     for (const held of unanswered.values()) clearTimeout(held.timer)
     unanswered.clear()
     talks.clear()
+    said.clear()
     // The stream was up until now; the IM module writes the state after this.
     for (const id of live) {
       const held = stateOf(id)

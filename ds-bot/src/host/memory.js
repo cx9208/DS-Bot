@@ -56,6 +56,8 @@ const WINDOW_ASK_MS = 10 * 60_000
 const AUTO_RECALL_MAX = 5
 const AUTO_RECALL_TEXT_MAX = 3_000
 const AUTO_RECALL_QUERY_MAX = 2_000
+// The recall text an IM connection gave, kept for this many of the newest notices.
+const RECALL_QUERIES_KEPT = 200
 // One memory update message says this much; the rest is left to bot_recall.
 const UPDATE_ROWS_MAX = 20
 const UPDATE_TEXT_MAX = 4_000
@@ -1450,6 +1452,16 @@ export function install(rt) {
   // Topic entries (plus any MEMORY.md entries omitted by the 2% prompt cap) that share
   // enough with what was just said, once per conversation part. Off when the user turns it off.
   const isRecalled = message => message?.source?.kind === MEMORY_RECALL_SOURCE
+  // A notice from an IM connection (rpcId `imnote:…`) only says who wrote where; its
+  // own words are a template, and searching them recalled memory that had nothing to do
+  // with the message. The connection gives what was actually written, by request id.
+  // Kept in memory only: a notice from before a restart recalls nothing.
+  const recallQueries = new Map()
+  rt.setRecallQuery = (requestId, text) => {
+    if (typeof requestId !== 'string' || typeof text !== 'string' || text.trim() === '') return
+    recallQueries.set(requestId, text)
+    while (recallQueries.size > RECALL_QUERIES_KEPT) recallQueries.delete(recallQueries.keys().next().value)
+  }
   const isRecallTrigger = (message) => {
     if (message?.role !== 'user') return false
     const kind = message.source?.kind
@@ -1462,7 +1474,9 @@ export function install(rt) {
   const GROUP_ROUND_EMPTY = /(?:^|\n\n)Nothing new in this round since your last message\.(?:\n\n|$)/
   const GROUP_ROUND_END = /\n\n(?:Conversations the user referenced in this round:|Still at work on |Members answer this message |Called together with you:|Also in this round:|Reply with your message for the group)/
   function recallQueryOf(message, { group = false } = {}) {
-    let raw = textOf(message.content)
+    const rpcId = message.source?.rpcId
+    const notice = typeof rpcId === 'string' && rpcId.startsWith('imnote:')
+    let raw = notice ? (recallQueries.get(rpcId) ?? '') : textOf(message.content)
     if (raw.trim() === '') return ''
     if (message.source?.kind === REPLY_KIND) {
       try {
@@ -1477,7 +1491,7 @@ export function install(rt) {
         if (parts.length > 0) raw = parts.join(' ')
       } catch { /* plain text reply */ }
     }
-    if (group) {
+    if (group && !notice) {
       let last
       for (const match of raw.matchAll(GROUP_ROUND_START)) last = match
       if (last !== undefined) {
