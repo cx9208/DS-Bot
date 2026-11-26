@@ -620,7 +620,7 @@ test('a message names why it goes out; there is no purpose for progress', async 
   assert.deepEqual(tool.parameters.properties.purpose.enum, ['acknowledge', 'answer', 'result', 'question', 'cannot'])
 })
 
-test('one message is at most 100 words and two at most 150, counted the way Chinese is segmented, and an acknowledgement at most 20', async (t) => {
+test('one message is at most 100 words and two at most 150, counted the way Chinese is segmented, and an acknowledgement at most 30', async (t) => {
   const s = await start()
   t.after(s.stop)
   const send = s.tool('feishu_send_message')
@@ -631,9 +631,11 @@ test('one message is at most 100 words and two at most 150, counted the way Chin
   const halves = [long.slice(0, 150), `${long.slice(150)}。${long.slice(0, 110)}`]
   assert.ok(halves.every(half => wordCount(half) <= 100) && wordCount(halves.join('')) > 150)
   assert.match(await send({ chat: 'oc_dm_zhang', purpose: 'result', text: halves.join('|||') }), /^Not sent: two messages are at most 150 words together, and these are \d+/, 'splitting does not get around it')
-  assert.match(await send({ chat: 'oc_dm_zhang', purpose: 'acknowledge', text: `收到，${'在改设置页的保存按钮文案'.repeat(4)}` }), /^Not sent: an acknowledgement is one short line, at most 20 words/)
+  assert.match(await send({ chat: 'oc_dm_zhang', purpose: 'acknowledge', text: `收到，${'在改设置页的保存按钮文案'.repeat(4)}` }), /^Not sent: an acknowledgement is one short line, at most 30 words, and this is 33/)
   assert.deepEqual(s.fake.posts, [])
   assert.match(await send({ chat: 'oc_dm_zhang', purpose: 'acknowledge', text: '收到，在改设置页「保存」按钮的文案' }), /^Sent/)
+  assert.equal(wordCount(`收到，${'在改设置页的保存按钮文案'.repeat(3)}`), 25)
+  assert.match(await send({ chat: 'oc_dm_zhang', purpose: 'acknowledge', text: `收到，${'在改设置页的保存按钮文案'.repeat(3)}` }), /^Sent/)
   assert.equal(wordCount('周报和整改明细都发你了，数字已核对，可以直接用。'), 15)
 })
 
