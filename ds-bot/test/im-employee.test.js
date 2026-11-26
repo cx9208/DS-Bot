@@ -156,6 +156,24 @@ test('a direct message from a colleague puts a notice in the Bot chat, not the m
   assert.equal(s.conn().chats.oc_dm_zhang.title, 'direct message with 张三')
 })
 
+// Memory recall searches what the colleague wrote, which the notice leaves out; a
+// notice whose messages left no text recalls nothing rather than its own template.
+test('a notice gives memory recall what the colleague wrote, and the inbox keeps none of it', async (t) => {
+  const s = await start()
+  t.after(s.stop)
+  const given = new Map()
+  const real = s.rt.setRecallQuery
+  s.rt.setRecallQuery = (requestId, text) => { given.set(requestId, text); return real(requestId, text) }
+  await s.say(msg({ text: '合同今天要' }), 0)
+  await s.say(msg({ text: '帮我看下付款条款' }))
+  assert.equal(s.prompts.length, 1)
+  assert.equal(given.get(s.prompts[0].requestId), '合同今天要\n帮我看下付款条款')
+  assert.doesNotMatch(JSON.stringify(s.rt.state.im ?? {}), /付款条款/)
+  await s.say(msg({ chat: { key: 'oc_dm_li', kind: 'direct', title: '' }, text: '' }))
+  assert.equal(s.prompts.length, 2)
+  assert.equal(given.has(s.prompts[1].requestId), false)
+})
+
 test('other companies and other apps do not wake the Bot', async (t) => {
   const s = await start()
   t.after(s.stop)

@@ -2132,10 +2132,10 @@ test('an entry moved out of a private Bot is the only thing of it the shared log
   assert.doesNotMatch(shared, /A private fact|"scope":"bot:b2"/)
 })
 
-async function recallOf(ctx, sessionId, said, history = []) {
+async function recallOf(ctx, sessionId, said, history = [], source = { kind: 'user' }) {
   const step = ctx.listeners.get('agent/pre-step').find(listener => /memoryUpdate/.test(String(listener)))
   const agent = { id: sessionId, session: { deriveMessages: () => history } }
-  const message = { role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: said }] }
+  const message = { role: 'user', source, content: [{ type: 'text', text: said }] }
   const decision = await step({ agent, messages: [], step: 1, signal: AbortSignal.timeout(10_000) }, async () => ({ kind: 'enter', messages: said === '' ? [] : [message] }))
   return decision.messages.find(item => item.source?.kind === 'ds-bot-memory-recall')
 }
@@ -2159,6 +2159,23 @@ test('a turn brings up matching topic entries once, as data, and only from what 
   assert.equal(await recallOf(ctx, 'b2', 'small pull requests please'), undefined)
   await call('set-prefs', { memoryAutoRecall: false })
   assert.equal(await recallOf(ctx, 'b2', '这次发版前要做什么检查'), undefined)
+})
+
+// Production: a Feishu notice only names who wrote where, and recall searched its
+// template, bringing up memory that had nothing to do with the message.
+test('an IM notice recalls by what the person wrote, never by the notice text', async (t) => {
+  const { ctx, rt, tool, section, stop } = start()
+  t.after(() => stop())
+  await tool('bot_remember', { text: '发版前先跑真机检查', topic: 'release' }, 'b2')
+  await tool('bot_remember', { text: 'Read the chat with feishu_read_chat before answering', topic: 'feishu' }, 'b2')
+  section('b2')
+  const notice = '[Feishu] 张三 sent you a direct message on Feishu (chat oc_1; 1 unread).\nRead the chat with feishu_read_chat before you answer.'
+  rt.setRecallQuery('imnote:feishu:1', '这次发版前要做什么检查')
+  const recalled = textOf(await recallOf(ctx, 'b2', notice, [], { kind: 'user', rpcId: 'imnote:feishu:1' }))
+  assert.match(recalled, /发版前先跑真机检查/)
+  assert.doesNotMatch(recalled, /feishu_read_chat/)
+  // Without what was written, the notice recalls nothing.
+  assert.equal(await recallOf(ctx, 'b2', notice, [], { kind: 'user', rpcId: 'imnote:feishu:2' }), undefined)
 })
 
 test('auto recall checks every entry against the same day', async (t) => {
