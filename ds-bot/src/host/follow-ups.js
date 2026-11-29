@@ -91,6 +91,14 @@ export function install(rt) {
     return followUp
   }
 
+  // Work the Bot handed on that is not back yet, also from its own chat, which
+  // waitingView leaves out.
+  const handedOn = (botId) => {
+    const db = rt.existingCoordDb?.()
+    if (!db || db.isClosed()) return false
+    return db.listCalls({ status: 'open', limit: 1000 }).some(call => call.callerBotId === botId)
+  }
+
   // What the Bot still waits for: a turn running anywhere, work it handed to a Bot or
   // a subagent, a background job, an answer from the user, or a failure only a Retry
   // lifts. `turns: false` leaves out running turns, for the turn that is ending.
@@ -98,7 +106,7 @@ export function install(rt) {
     const own = ownChatSessions(bot)
     const sessions = [...new Set([...own, ...(rt.groupSessionsOf?.(bot.id) ?? [])])].filter(Boolean)
     if (turns && sessions.some(sessionId => rt.live?.get(sessionId)?.turn !== undefined)) return 'working'
-    if (Object.values(state.works ?? {}).some(work => work.from === bot.id)) return 'handed'
+    if (handedOn(bot.id)) return 'handed'
     if (sessions.some(sessionId => (rt.runningJobs?.(sessionId)?.length ?? 0) > 0 || (rt.jobsSeenRunning?.(sessionId) ?? 0) > 0)) return 'job'
     if (own.some(sessionId => state.questions?.[sessionId] !== undefined || state.views?.[sessionId] !== undefined || rt.waitsForApproval?.(sessionId) === true)) return 'user'
     if (bot.blocked !== undefined) return 'blocked'
