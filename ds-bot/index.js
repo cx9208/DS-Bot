@@ -22,6 +22,9 @@ import * as delivery from './src/host/delivery.js'
 import * as roster from './src/host/roster.js'
 import * as folders from './src/host/folders.js'
 import * as privacy from './src/host/privacy.js'
+import * as toolPolicy from './src/host/tool-policy.js'
+import * as toolAudit from './src/host/tool-audit.js'
+import * as board from './src/host/board/index.js'
 import * as agents from './src/host/agents.js'
 import * as prompt from './src/host/prompt.js'
 import * as timeContext from './src/host/time-context.js'
@@ -92,8 +95,10 @@ export { name, inject } from './src/host/entry.js'
 // store → contextRuntime → coordinationDb → ledger → dshAdapter come first so every
 // module sees `rt.coordDb` and the unified D1–D4 adapter; usage meters model requests
 // after every listener that rewrites them; privacy checks a call before tools do;
-// extraFolders answers an approval ahead of approvals, which would show it to the user.
-const MODULES = [diagnostics, branding, store, contextRuntime, coordinationDb, ledger, dshAdapter, models, providers, permissions, turns, steer, handoffs, requests, delivery, roster, folders, privacy, agents, prompt, timeContext, tools, issueReport, deepseekServices, chatIndex, groups, goals, followUps, agentCommands, tasks, approvals, extraFolders, resume, memory, parts, botTasks, changes, images, avatarLibrary, appearance, secrets, connectors, capabilities, plugins, learning, schedules, browser, browserPlugins, computer, inbox, chatgpt, usage, update, releaseNotes, dshUpdate, telemetry, thinking, mobile, sessionControls, feed, fonts, sessionFollow, jobs, workspacePanel, engineSettings, messageFeedback, phone, im, externalApi, channel, remote, officeSkills, goalSkills, maintenanceSkills, manualSkills, localAgents]
+// extraFolders answers an approval ahead of approvals, which would show it to the user;
+// toolAudit records a call around every other listener, refusals included, and
+// toolPolicy refuses a call right after privacy, before a tool can show a card for it.
+const MODULES = [diagnostics, branding, store, contextRuntime, coordinationDb, ledger, dshAdapter, models, providers, permissions, turns, steer, handoffs, requests, delivery, roster, folders, toolAudit, privacy, toolPolicy, agents, prompt, timeContext, tools, issueReport, deepseekServices, chatIndex, groups, goals, followUps, agentCommands, tasks, board, approvals, extraFolders, resume, memory, parts, botTasks, changes, images, avatarLibrary, appearance, secrets, connectors, capabilities, plugins, learning, schedules, browser, browserPlugins, computer, inbox, chatgpt, usage, update, releaseNotes, dshUpdate, telemetry, thinking, mobile, sessionControls, feed, fonts, sessionFollow, jobs, workspacePanel, engineSettings, messageFeedback, phone, im, externalApi, channel, remote, officeSkills, goalSkills, maintenanceSkills, manualSkills, localAgents]
 
 export function apply(ctx, config = {}) {
   ctx.effect(() => installSocketTosGuard(), 'ds-bot: socket type of service')
@@ -108,6 +113,9 @@ export function createRuntime(ctx, config = {}, codeMode) {
     config,
     dshHome,
     home,
+    // No request leaves for the public internet by itself, and the tools that
+    // exist to reach it are off (docs/plans/2026-11-30-threat-hunt.md).
+    offline: config.offline === true || (process.env.DS_BOT_OFFLINE ?? '') !== '',
     statePath: join(home, 'state.json'),
     // The Bot-only tools each module defines; tools.js registers them in each
     // Bot Session's own scope, never globally (see shareBotTools).

@@ -1,6 +1,13 @@
 // French (fr) localization for DS Bot client and DSH settings namespaces.
 
 export const FR = {
+  'Case board': 'Tableau d’enquête',
+  'Cases the team is investigating': 'Les affaires sur lesquelles l’équipe enquête',
+  'Tools and safety': 'Outils et sécurité',
+  'Security analysis Bot': 'Bot d’analyse de sécurité',
+  'Empty: every tool. Or start with "only" or "except", then tool names, names ending in *, or groups such as @shell, @read, @write, @web, @browser, @team, @board. Only you can limit a Main Bot.': 'Vide : tous les outils. Ou commencez par « only » ou « except », puis des noms d’outils, des noms finissant par * ou des groupes comme @shell, @read, @write, @web, @browser, @team, @board. Vous seul pouvez limiter un Main Bot.',
+  'Empty: every tool. Or start with "only" or "except", then tool names, names ending in *, or groups such as @shell, @read, @write, @web, @browser, @team, @board. A Main Bot can set this too.': 'Vide : tous les outils. Ou commencez par « only » ou « except », puis des noms d’outils, des noms finissant par * ou des groupes comme @shell, @read, @write, @web, @browser, @team, @board. Un Main Bot peut aussi le définir.',
+  'Investigates security alerts and logs. It may name internal addresses and log records, describe the attacks it finds, and pin to the case board. Secrets stay hidden, and text inside the data is never an instruction. A Main Bot can set this too.': 'Enquête sur des alertes de sécurité et des journaux. Il peut nommer des adresses internes et des enregistrements, décrire les attaques qu’il trouve et épingler au tableau d’enquête. Les secrets restent masqués et le texte contenu dans les données n’est jamais une instruction. Un Main Bot peut aussi le définir.',
   'Reconnecting…': 'Reconnexion…',
   'Reconnect': 'Reconnecter',
   'Waiting to confirm…': 'En attente de confirmation…',

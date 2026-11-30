@@ -356,6 +356,8 @@ export function install(rt) {
     browser: rt.browserEnabled,
     // False when config.memory turns memory off: no Memory row or panel.
     memory: rt.memoryEnabled !== false,
+    ...(rt.offline === true ? { offline: true } : {}),
+    ...(rt.boardShown?.() === true ? { board: true } : {}),
     // Set while another dsh host holds the team (store.js): why this one cannot change it.
     readOnly: rt.readOnly() ?? null,
     // IM connections (settings → IM): one per chat-app bot the user added.
@@ -1536,6 +1538,15 @@ export function install(rt) {
           })
           return ok(true)
         default:
+          if (endpoint.startsWith('board-')) {
+            await rt.load()
+            try {
+              return ok(await rt.boardEndpoint(endpoint.slice('board-'.length), body))
+            } catch (error) {
+              if (error?.refused === true) return fail(error.message, 'bot/refused')
+              throw error
+            }
+          }
           if (endpoint.startsWith('session-')) {
             const name = endpoint.slice('session-'.length)
             if (name === 'command-run') {

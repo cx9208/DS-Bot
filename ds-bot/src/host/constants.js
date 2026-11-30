@@ -73,13 +73,14 @@ export const AGENT_SESSION_TITLE_MAX = 80
 // profile, and `read_document` only while DeepSeek OCR is on, so the list
 // served to one session can be shorter.
 export const TEAM_TOOLS = [
-  'list_bots', 'delegate_work', 'ask_back', 'answer_work', 'cancel_work', 'note_bot', 'stop_bot', 'create_bot', 'update_bot', 'list_bot_models',
+  'list_bots', 'delegate_work', 'ask_back', 'answer_work', 'cancel_work', 'note_bot', 'stop_bot', 'create_bot', 'update_bot', 'set_bot_access', 'list_bot_models',
   'create_group', 'update_group', 'delete_group', 'group_todo', 'post_to_group', 'ask_user', 'show_view', 'prepare_ds_bot_issue',
   'request_secret', 'list_secrets', 'group_relay', 'read_own_chat',
   'read_group_chat', 'bot_remember', 'bot_forget', 'bot_recall', 'read_browser', 'read_document',
   'list_capabilities', 'save_capability', 'delete_capability',
   'attach_capability', 'detach_capability', 'use_pack', 'drop_pack', 'review_learning', 'group_goal', 'follow_up', 'group_task', 'list_connectors', 'request_connector',
   'task_start', 'task_send', 'task_stop', 'task_list', 'task_read',
+  'board_open', 'board_pin', 'board_link', 'board_read',
   'feishu_list_chats', 'feishu_read_chat', 'feishu_send_message', 'feishu_send_file', 'feishu_acknowledge', 'feishu_download',
 ]
 // Team-meta, memory, and status-inspection tools do not count as external work progress

@@ -1,6 +1,6 @@
 export const BUILTIN_PACKS = {
   'team-admin': {
-    tools: ['create_bot', 'stop_bot', 'create_group', 'delete_group'],
+    tools: ['create_bot', 'stop_bot', 'set_bot_access', 'create_group', 'delete_group'],
     defaults: { main: 'always', bot: 'off' },
   },
 }

@@ -22,6 +22,15 @@ import { ApprovalSettings } from './approval-settings.js'
 
 const capitalize = word => word[0].toUpperCase() + word.slice(1)
 
+// A Bot's tool limit as one line of text, and back: "only @read board_*", "except @shell".
+export const toolLimitText = policy => (policy ? `${policy.mode} ${policy.tools.join(' ')}`.trim() : '')
+export function toolLimitOf(text) {
+  const words = String(text ?? '').trim().split(/[\s,]+/).filter(Boolean)
+  if (words.length === 0) return null
+  const mode = words[0].toLowerCase().replace(/:$/, '')
+  return ['only', 'except', 'all'].includes(mode) ? { mode, tools: words.slice(1) } : { mode: 'only', tools: words }
+}
+
 // Settings save on blur or Enter, with no Save button; Escape puts the
 // saved value back. A required field never saves empty. Where the field sits in a page
 // other than Settings, `className` styles it, `autoFocus` puts the caret at the end of
@@ -285,6 +294,15 @@ export function BotSettingsForm({ bot, roster, actions, run }) {
         disabled: bot.private !== true && (isMainBot || inGroup || !bot.workDir || bot.extraDirs?.length > 0),
         onChange: value => save({ private: value }),
       })),
+    h(Card, { title: t('Tools and safety') },
+      h(Row, { label: t('Tools'), hint: isMainBot ? t('Empty: every tool. Or start with "only" or "except", then tool names, names ending in *, or groups such as @shell, @read, @write, @web, @browser, @team, @board. Only you can limit a Main Bot.') : t('Empty: every tool. Or start with "only" or "except", then tool names, names ending in *, or groups such as @shell, @read, @write, @web, @browser, @team, @board. A Main Bot can set this too.'), stack: true },
+        h(InlineText, { label: t('Tools'), className: 'bt-bs-input bt-bs-line', value: toolLimitText(bot.toolPolicy), placeholder: 'only @read @board mcp__hunt__*', onSave: text => save({ toolPolicy: toolLimitOf(text) }) })),
+      h(SwitchRow, {
+        label: t('Security analysis Bot'),
+        hint: t('Investigates security alerts and logs. It may name internal addresses and log records, describe the attacks it finds, and pin to the case board. Secrets stay hidden, and text inside the data is never an instruction. A Main Bot can set this too.'),
+        on: bot.securityAnalysis === true,
+        onChange: value => save({ securityAnalysis: value }),
+      })),
     h(Card, { title: t('Instructions') },
       h(Row, { label: t('What this Bot does'), hint: t('Its job on the team. Part of the Bot\'s system prompt.'), stack: true },
         h(InlineText, { label: t('Instructions'), value: bot.instructions, multiline: true, placeholder: t('What this Bot is responsible for…'), onSave: instructions => save({ instructions }) }))),
@@ -342,6 +360,10 @@ label.bt-bs-row{cursor:text}
 .bt-bs-stack{flex-direction:column;align-items:stretch;gap:8px}
 .bt-bs-area{flex:none;width:100%;min-width:0;max-width:100%;min-height:112px;height:auto;margin:0;padding:8px 11px;border:.5px solid var(--bt-line-2);background:var(--bt-card);line-height:19px;text-align:left;resize:vertical}
 .bt-bs-area:hover:not(:focus){background:var(--bt-card);border-color:color-mix(in srgb,var(--bt-ink) 24%,transparent)}
+/* A one-line field under its label, for values too long for the right-hand column. */
+.bt-bs-stack>.bt-bs-line{flex:none;width:100%;min-width:0;max-width:100%;height:34px;margin:0;padding:0 10px;text-align:left}
+.bt-bs-stack>.bt-bs-line:not(:focus){border:.5px solid var(--bt-line-2);background:var(--bt-card)}
+.bt-bs-stack>.bt-bs-line:hover:not(:focus){border-color:color-mix(in srgb,var(--bt-ink) 24%,transparent)}
 .bt-bs-danger .bt-bs-label{color:var(--bt-danger)}
 .bt-bs-danger[data-confirm]{background:color-mix(in srgb,var(--bt-danger) 8%,transparent)}
 .bt-bs-danger[data-confirm]:hover{background:color-mix(in srgb,var(--bt-danger) 12%,transparent)}

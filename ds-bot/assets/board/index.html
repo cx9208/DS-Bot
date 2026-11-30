@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en" data-look="clean">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Case board</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="board/board.css">
+<script src="board/board.js" defer></script>
+</head>
+<body>
+<header class="bar">
+  <h1 class="bar-title" data-t="Case board">Case board</h1>
+  <label class="bar-pick">
+    <span class="sr" data-t="Case">Case</span>
+    <select id="boards"></select>
+  </label>
+  <button type="button" class="btn btn-quiet" id="bots"></button>
+  <p class="bar-counts" id="counts" aria-live="polite"></p>
+  <span class="bar-space"></span>
+  <p class="bar-live" id="live" role="status"></p>
+  <button type="button" class="btn" id="chain" aria-pressed="false" data-t="Chain only">Chain only</button>
+  <button type="button" class="btn" id="tidy" data-t="Tidy up">Tidy up</button>
+  <button type="button" class="btn" id="report" data-t="Report">Report</button>
+  <button type="button" class="btn" id="look" aria-pressed="false" data-t="Cork wall">Cork wall</button>
+  <button type="button" class="btn btn-main" id="add" data-t="Pin a note">Pin a note</button>
+  <div class="bar-zoom" role="group">
+    <button type="button" class="btn btn-icon" id="zoom-out"></button>
+    <button type="button" class="btn btn-zoom" id="zoom-fit"></button>
+    <button type="button" class="btn btn-icon" id="zoom-in"></button>
+  </div>
+  <button type="button" class="btn btn-icon" id="close" hidden></button>
+</header>
+<main class="wall" id="wall" tabindex="0">
+  <div class="world" id="world">
+    <div class="lanes" id="lanes"></div>
+    <svg class="strings" id="strings" aria-hidden="true"></svg>
+    <div class="cards" id="cards"></div>
+  </div>
+  <div class="lamp" aria-hidden="true"></div>
+  <div class="axis" id="axis" aria-hidden="true"></div>
+  <div class="lane-names" id="lane-names" aria-hidden="true"></div>
+  <div class="legend" id="filters" role="group"></div>
+  <p class="wall-error" id="error" role="alert" hidden></p>
+</main>
+<aside class="file" id="file" hidden></aside>
+</body>
+</html>

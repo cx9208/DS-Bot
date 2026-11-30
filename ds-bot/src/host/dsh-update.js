@@ -21,7 +21,7 @@ const DSH_PACKAGE = '@deepseek-ai/dsh'
 
 export function install(rt) {
   const { ctx, config } = rt
-  const enabled = config.updateCheck !== false
+  const enabled = config.updateCheck !== false && rt.offline !== true
 
   const status = {
     current: null, verified: null, kind: 'npm', blockedBy: null,

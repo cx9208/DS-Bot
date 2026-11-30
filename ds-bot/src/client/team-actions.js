@@ -92,10 +92,13 @@ export function teamActions({ call, after, partFor, roster, ui, live, cards, hel
   }
   return {
     // The pane starts at the rail's edge, so a floating drawer would stick out from under it.
-    openNewChat: (mode, sectionId = null) => { ui.set(state => ({ ...state, newChat: mode, newChatSection: sectionId ?? null, inbox: false, inboxTarget: null, menu: null, palette: null, leftDrawer: false })) },
+    openNewChat: (mode, sectionId = null) => { ui.set(state => ({ ...state, newChat: mode, newChatSection: sectionId ?? null, inbox: false, board: false, inboxTarget: null, menu: null, palette: null, leftDrawer: false })) },
     // The inbox page sits over the conversation column like New chat (inbox.js).
-    openInbox: () => { ui.set(state => ({ ...state, inbox: true, inboxTarget: null, newChat: null, newChatSection: null, exchange: null, menu: null, palette: null, groupSearch: null, leftDrawer: false })) },
-    closeInbox: () => { ui.set(state => (state.inbox ? { ...state, inbox: false, inboxTarget: null } : state)) },
+    openInbox: () => { ui.set(state => ({ ...state, inbox: true, board: false, inboxTarget: null, newChat: null, newChatSection: null, exchange: null, menu: null, palette: null, groupSearch: null, leftDrawer: false })) },
+    // The case board sits over the conversation column like the inbox (board-pane.js).
+    openBoard: () => { ui.set(state => ({ ...state, board: true, inbox: false, inboxTarget: null, newChat: null, newChatSection: null, exchange: null, menu: null, palette: null, groupSearch: null, leftDrawer: false })) },
+    closeBoard: () => { ui.set(state => (state.board ? { ...state, board: false } : state)) },
+    closeInbox: () => { ui.set(state => (state.inbox ? { ...state, inbox: false, board: false, inboxTarget: null } : state)) },
     openPalette: (query = '') => { ui.set(state => ({ ...state, palette: { query, token: Date.now() }, newChat: null, menu: null })) },
     // The token keeps a late exit timer from closing a palette opened again since.
     closePalette: (token) => { ui.set(state => (state.palette && (token === undefined || state.palette.token === token) ? { ...state, palette: null } : state)) },
@@ -142,7 +145,7 @@ export function teamActions({ call, after, partFor, roster, ui, live, cards, hel
         return { ...state, details: id, view, task: null, renaming: false, tab: null }
       })
     },
-    showDetails: (id, tab = null) => { ui.set(state => ({ ...state, inbox: false, details: id, view: 'details', renaming: false, tab, panelYield: yieldTo(state, 'details') })) },
+    showDetails: (id, tab = null) => { ui.set(state => ({ ...state, inbox: false, board: false, details: id, view: 'details', renaming: false, tab, panelYield: yieldTo(state, 'details') })) },
     // Opening the conversation would move focus to its composer and blur the name field.
     renameBot: (id) => { ui.set(state => ({ ...state, details: id, view: 'details', renaming: true, tab: null, panelYield: yieldTo(state, 'details') })) },
     openSettings,
@@ -267,13 +270,13 @@ export function teamActions({ call, after, partFor, roster, ui, live, cards, hel
     closeExchange: () => { ui.set(state => (state.exchange ? { ...state, exchange: null } : state)) },
     closeOverlay: () => {
       ui.set((state) => {
-        const keepPanel = Boolean(state.newChat || state.exchange || state.inbox)
+        const keepPanel = Boolean(state.newChat || state.exchange || state.inbox || state.board)
         return {
           ...state,
           newChat: null,
           newChatSection: null,
           exchange: null,
-          inbox: false,
+          inbox: false, board: false,
           details: keepPanel ? state.details : null,
           ...(keepPanel || state.rightPanel === undefined ? {} : { rightPanel: null }),
         }

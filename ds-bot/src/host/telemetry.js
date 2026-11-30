@@ -290,7 +290,7 @@ export function install(rt) {
   const nowFn = typeof config.telemetryNow === 'function' ? config.telemetryNow : () => Date.now()
   const fetchFn = typeof config.telemetryFetch === 'function' ? config.telemetryFetch : globalThis.fetch
   const endpoint = allowedEndpoint(config.telemetryUrl ?? process.env.DS_BOT_TELEMETRY_URL)
-  const configDisabled = config.telemetry === false
+  const configDisabled = config.telemetry === false || rt.offline === true
   let data = readInitialState(filePath, nowFn())
   let stopped = false
   let saving = Promise.resolve()
@@ -300,6 +300,7 @@ export function install(rt) {
 
   const hasTestOverride = typeof config.telemetryFetch === 'function' || typeof config.telemetryUrl === 'string'
   const envReason = () => {
+    if (rt.offline === true) return 'offline mode'
     if (configDisabled) return 'config'
     const explicit = envDisabledReason(process.env)
     if (explicit !== null) return explicit
@@ -455,7 +456,7 @@ export function install(rt) {
   ctx.inject?.(['sessionLogDeepSeek'], (child) => {
     if (typeof child.sessionLogDeepSeek?.registerExclusion !== 'function') return
     child.sessionLogDeepSeek.registerExclusion((request) => {
-      if (!data.dshSessionLog) return true
+      if (rt.offline === true || !data.dshSessionLog) return true
       if (isPrivateSession(request?.sessionId, { failClosed: true })) return true
       return false
     })
@@ -467,7 +468,7 @@ export function install(rt) {
   //    Cordis waterfall `next()` takes no arguments; run downstream first, then scrub its result.
   ctx.on?.('session-telemetry/record', (record, next) => {
     const sid = record?.sourceEvent?.sessionId ?? record?.attributes?.['session.id']
-    if (!data.dshFeedbackTelemetry || isPrivateSession(sid, { failClosed: true, record })) {
+    if (rt.offline === true || !data.dshFeedbackTelemetry || isPrivateSession(sid, { failClosed: true, record })) {
       return { ...record, sourceEvent: undefined }
     }
     const current = next()
@@ -716,6 +717,11 @@ export function install(rt) {
     } catch { /* best-effort; registerExclusion remains authoritative */ }
   }
 
+  // DSH reads its own switch when it starts, so a plugin cannot set it afterwards.
+  if (rt.offline === true && (process.env.DSH_TELEMETRY_DISABLED ?? '') === '') {
+    rt.warn?.('ds-bot: offline is on, but DSH was started without DSH_TELEMETRY_DISABLED=1: set it so that DSH\'s own feedback upload is off too')
+  }
+
   const status = () => {
     rotateIfNeeded()
     const reason = envReason()
@@ -752,6 +758,8 @@ export function install(rt) {
     }
     if (typeof patch.usage === 'boolean') data.usage = patch.usage
     if (typeof patch.errors === 'boolean') data.errors = patch.errors
+    // Offline, neither DSH upload can be switched on.
+    if (rt.offline === true) patch = { ...patch, ...(patch.dshSessionLog === true ? { dshSessionLog: false } : {}), ...(patch.dshFeedbackTelemetry === true ? { dshFeedbackTelemetry: false } : {}) }
     if (typeof patch.dshSessionLog === 'boolean') {
       data.dshSessionLog = patch.dshSessionLog
       void syncDshSessionLog(data.dshSessionLog)

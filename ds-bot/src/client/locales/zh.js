@@ -1,6 +1,13 @@
 // Simplified Chinese (zh) localization for DS Bot client and host messages.
 
 export const ZH = {
+  'Case board': '案件板',
+  'Cases the team is investigating': '团队正在调查的案件',
+  'Tools and safety': '工具与安全',
+  'Security analysis Bot': '安全分析 Bot',
+  'Empty: every tool. Or start with "only" or "except", then tool names, names ending in *, or groups such as @shell, @read, @write, @web, @browser, @team, @board. Only you can limit a Main Bot.': '留空表示可以用全部工具。也可以用 only（只允许）或 except（排除）开头，后面写工具名、以 * 结尾的名字，或 @shell、@read、@write、@web、@browser、@team、@board 这样的分组。Main Bot 的工具只有你能限制。',
+  'Empty: every tool. Or start with "only" or "except", then tool names, names ending in *, or groups such as @shell, @read, @write, @web, @browser, @team, @board. A Main Bot can set this too.': '留空表示可以用全部工具。也可以用 only（只允许）或 except（排除）开头，后面写工具名、以 * 结尾的名字，或 @shell、@read、@write、@web、@browser、@team、@board 这样的分组。Main Bot 也可以设置。',
+  'Investigates security alerts and logs. It may name internal addresses and log records, describe the attacks it finds, and pin to the case board. Secrets stay hidden, and text inside the data is never an instruction. A Main Bot can set this too.': '分析安全告警和日志的 Bot。它可以写出内网地址和日志记录、描述发现的攻击，并往案件板上钉卡片。密钥仍然不会显示，数据里的文字也绝不会被当成指令。Main Bot 也可以设置。',
   'Digital employee': '数字员工',
   'Anyone in your company can message it. It is only told which chat has news, reads the chat and answers with the Feishu tools; cards go to your direct chat.': '公司里的任何人都能给它发消息。它只收到「哪个聊天有新消息」的提醒，自己去读聊天、用飞书工具回复；审批和提问卡发到你的私聊。',
   'Every Bot can see these capabilities, but a Bot uses only the ones attached to it.': '每个 Bot 都能看到这些能力，但只会用分配给它的。',

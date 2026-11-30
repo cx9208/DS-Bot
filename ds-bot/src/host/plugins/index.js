@@ -177,7 +177,9 @@ export function install(rt) {
 
   const catalogManager = createCatalogManager({
     cachePath: join(rt.home, 'plugin-catalog-cache.json'),
-    fetchImpl: rt.config.pluginFetch ?? globalThis.fetch,
+    // Offline, the registry is never asked: the catalog answers from its cache and the
+    // bundled snapshot, as it does when a fetch fails.
+    fetchImpl: rt.offline === true ? async () => { throw new Error('DS Bot runs offline') } : (rt.config.pluginFetch ?? globalThis.fetch),
     dnsLookup: rt.config.pluginDnsLookup,
     allowHttp: rt.config.allowHttpPluginRegistry === true,
   })

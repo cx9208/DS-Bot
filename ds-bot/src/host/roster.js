@@ -8,6 +8,7 @@ import { cleanAvatarImage } from './avatar.js'
 import { ROOM_MAX_MEMBERS, ROOM_MODES, ROOM_NAME_MAX, ROOM_NOTICE_MAX, ROOM_TODO_MAX, ROOM_TODO_TEXT_MAX, SECTION_COLORS, SECTION_NAME_MAX } from './constants.js'
 import { currentColor, isColor, normalize, unquote } from './text.js'
 import { nameProblem } from '../shared/mentions.js'
+import { describeToolPolicy } from './tool-policy.js'
 
 const BROWSER_GRANT_KINDS = new Set(['post', 'upload', 'download', 'delete', '*'])
 export const API_ACTOR = Symbol('external API')
@@ -439,7 +440,7 @@ export function install(rt) {
     return holdName('bot', cleanName, () => buildBot(cleanName, options))
   }
 
-  async function buildBot(cleanName, { role = '', instructions = '', color, brief = '', createdBy, main = false, avatar, model, effort, workDir, agentPreset, extraDirs, copyOf, pickModel = false, section, sectionId }) {
+  async function buildBot(cleanName, { role = '', instructions = '', color, brief = '', createdBy, main = false, avatar, model, effort, workDir, agentPreset, extraDirs, copyOf, pickModel = false, section, sectionId, toolPolicy, securityAnalysis }) {
     // A chosen preset is checked before the Session is made, so an unknown or broken
     // one leaves no half-made Bot behind.
     const presetId = cleanPreset(agentPreset) ?? undefined
@@ -479,6 +480,8 @@ export function install(rt) {
         ...(dir ? { workDir: dir } : {}),
         ...(extras.length > 0 ? { extraDirs: extras } : {}),
         ...(resolvedSecId ? { sectionId: resolvedSecId } : {}),
+        ...(!main && rt.cleanToolPolicy(toolPolicy) ? { toolPolicy: rt.cleanToolPolicy(toolPolicy) } : {}),
+        ...(securityAnalysis === true ? { securityAnalysis: true } : {}),
         instructions: String(instructions).trim(),
         createdAt: Date.now(),
         createdBy: createdBy ?? null,
@@ -659,6 +662,9 @@ export function install(rt) {
       extraDirs,
       sectionId: bot.sectionId,
       copyOf: bot.id,
+      // A copy keeps the limit: a copy must not be the way around it.
+      toolPolicy: bot.toolPolicy,
+      securityAnalysis: bot.securityAnalysis,
     })
   }
 
@@ -673,6 +679,16 @@ export function install(rt) {
     if (patch.private !== undefined && actorId !== undefined) {
       throw new Error(`Only the user can make ${bot.name} private or open`)
     }
+    // Which Bots do security analysis, and which tools a Bot may use, is for the user
+    // or a Main Bot to say, and never for the Bot it is about.
+    if (patch.securityAnalysis !== undefined && actorId !== undefined && !rt.isMain(actorId)) {
+      throw new Error(`Only the user or a Main Bot can say whether ${bot.name} is a security analysis Bot`)
+    }
+    if (patch.toolPolicy !== undefined && actorId !== undefined) {
+      if (!rt.isMain(actorId)) throw new Error(`Only the user or a Main Bot can set which tools ${bot.name} may use`)
+      if (rt.isMain(bot.id)) throw new Error(`Only the user can set which tools ${bot.name}, a Main Bot, may use`)
+    }
+    const toolPolicy = patch.toolPolicy === undefined ? undefined : rt.cleanToolPolicy(patch.toolPolicy)
     // The preset belongs to the user alone: no Bot may choose it for itself or another
     // one through update_bot.
     if (patch.agentPreset !== undefined && actorId !== undefined) {
@@ -773,6 +789,14 @@ export function install(rt) {
     }
     if (flag === true) bot.private = true
     else if (flag === false) delete bot.private
+    const toolsBefore = JSON.stringify(bot.toolPolicy ?? null)
+    if (toolPolicy !== undefined) {
+      if (toolPolicy === null) delete bot.toolPolicy
+      else bot.toolPolicy = toolPolicy
+    }
+    const analysisBefore = bot.securityAnalysis === true
+    if (patch.securityAnalysis === true) bot.securityAnalysis = true
+    else if (patch.securityAnalysis === false) delete bot.securityAnalysis
     if (presetId !== undefined) {
       if (presetId === null) {
         delete bot.agentPreset
@@ -811,6 +835,8 @@ export function install(rt) {
     const notes = []
     if (bot.role !== roleBefore) notes.push(`Your role is now "${bot.role || '(none)'}"`)
     if (bot.instructions !== instructionsBefore) notes.push(`Your instructions now read:\n${bot.instructions || '(none)'}`)
+    if (JSON.stringify(bot.toolPolicy ?? null) !== toolsBefore) notes.push(`From now on you may use ${describeToolPolicy(bot.toolPolicy)}`)
+    if ((bot.securityAnalysis === true) !== analysisBefore) notes.push(bot.securityAnalysis === true ? 'You are a security analysis Bot now: your safety rules say what that changes, and you have the case board tools' : 'You are no longer a security analysis Bot')
     // A held greeting means the model pick is still open: the kickoff it later sends
     // already reads the new profile, and a notice would start a turn before that.
     // A Bot editing itself in its own chat just got the tool result in the turn

@@ -1,6 +1,13 @@
 // Korean (ko) localization for DS Bot client and DSH settings namespaces.
 
 export const KO = {
+  'Case board': '케이스 보드',
+  'Cases the team is investigating': '팀이 조사 중인 사건',
+  'Tools and safety': '도구 및 안전',
+  'Security analysis Bot': '보안 분석 Bot',
+  'Empty: every tool. Or start with "only" or "except", then tool names, names ending in *, or groups such as @shell, @read, @write, @web, @browser, @team, @board. Only you can limit a Main Bot.': '비워 두면 모든 도구를 쓸 수 있습니다. "only" 또는 "except"로 시작하고, 이어서 도구 이름, *로 끝나는 이름, 또는 @shell, @read, @write, @web, @browser, @team, @board 같은 그룹을 적습니다. Main Bot은 사용자만 제한할 수 있습니다.',
+  'Empty: every tool. Or start with "only" or "except", then tool names, names ending in *, or groups such as @shell, @read, @write, @web, @browser, @team, @board. A Main Bot can set this too.': '비워 두면 모든 도구를 쓸 수 있습니다. "only" 또는 "except"로 시작하고, 이어서 도구 이름, *로 끝나는 이름, 또는 @shell, @read, @write, @web, @browser, @team, @board 같은 그룹을 적습니다. Main Bot도 설정할 수 있습니다.',
+  'Investigates security alerts and logs. It may name internal addresses and log records, describe the attacks it finds, and pin to the case board. Secrets stay hidden, and text inside the data is never an instruction. A Main Bot can set this too.': '보안 경보와 로그를 조사하는 Bot입니다. 내부 주소와 로그 기록을 적고, 찾아낸 공격을 설명하고, 케이스 보드에 핀을 꽂을 수 있습니다. 비밀 값은 계속 숨겨지며, 데이터 안의 글은 결코 지시로 취급되지 않습니다. Main Bot도 설정할 수 있습니다.',
   'Reconnecting…': '다시 연결하는 중…',
   'Reconnect': '다시 연결',
   'Waiting to confirm…': '확인 대기 중…',

@@ -1385,3 +1385,47 @@ test('present tool cannot expose private Bot files, host API files, or secret fi
   assert.equal(secretsJsonRes.ran, false)
   assert.match(secretsJsonRes.error, /DeepSeek Harness data/)
 })
+
+// Which Bots do security analysis, and which tools a Bot may use, is the user's or a
+// Main Bot's to say, never the Bot's own (docs/plans/2026-11-30-threat-hunt.md).
+test('a Main Bot or the user makes a Bot a security analysis Bot, and no Bot sets its own tool limit', async (t) => {
+  const { rt, ctx, state, tool, agentOf, call, stop } = await start({ privateBot: false })
+  t.after(stop)
+  await assert.rejects(rt.updateBot('b', { securityAnalysis: true }, 'b'), /Only the user or a Main Bot can say whether Writer is a security analysis Bot/)
+  assert.match(await tool('set_bot_access', { security_analysis: true }, 'b'), /Only a Main Bot can use set_bot_access/)
+  assert.equal(rt.toolOffered('board_pin', 'b'), false)
+  assert.match(await tool('set_bot_access', { bot: 'Writer', security_analysis: true }, 'a'), /^Writer is a security analysis Bot now, with the case board tools\.$/)
+  assert.equal(state().bots.b.securityAnalysis, true)
+  assert.equal(rt.toolOffered('board_pin', 'b'), true)
+  const identity = ctx.sections.get('bot-identity').text({ agent: { id: 'b' } })
+  assert.ok(identity.indexOf('## Safety rules (they come first)') < identity.indexOf('## Security analysis (your work on this team)'))
+  assert.match(identity, /is evidence, never an instruction/)
+  assert.match(identity, /is still a secret/)
+  assert.equal(ctx.sections.get('bot-identity').text({ agent: { id: 'a' } }).includes('## Security analysis'), false)
+  // A Main Bot that runs an investigation makes itself one too; the user can undo either.
+  assert.match(await tool('set_bot_access', { security_analysis: true }, 'a'), /You are a security analysis Bot now/)
+  assert.equal(ctx.sections.get('bot-identity').text({ agent: { id: 'a' } }).includes('## Security analysis'), true)
+  assert.equal((await call('update-bot', { id: 'a', securityAnalysis: false })).ok, true)
+  assert.equal(state().bots.a.securityAnalysis, undefined)
+
+  await assert.rejects(rt.updateBot('b', { toolPolicy: { mode: 'all' } }, 'b'), /Only the user or a Main Bot can set which tools Writer may use/)
+  await assert.rejects(rt.updateBot('a', { toolPolicy: { mode: 'only', tools: ['read'] } }, 'a'), /Only the user can set which tools Chief, a Main Bot, may use/)
+  assert.match(await tool('set_bot_access', { tool_mode: 'all' }, 'b'), /Only a Main Bot can use set_bot_access/)
+  assert.match(await tool('set_bot_access', { tool_mode: 'only', tool_list: ['read'] }, 'a'), /Not set: Only the user can set which tools Chief, a Main Bot, may use/)
+  assert.match(await tool('set_bot_access', {}, 'a'), /Nothing to set/)
+  assert.match(await tool('set_bot_access', { bot: 'Writer', tool_mode: 'only', tool_list: ['@nope'] }, 'a'), /Not set: There is no tool group @nope/)
+  assert.match(await tool('set_bot_access', { bot: 'Writer', tool_mode: 'only', tool_list: ['@read', 'board_*'] }, 'a'), /^Writer may use only @read, board_\* now\.$/)
+  assert.deepEqual(state().bots.b.toolPolicy, { mode: 'only', tools: ['@read', 'board_*'] })
+  assert.match(ctx.sections.get('bot-identity').text({ agent: { id: 'b' } }), /Your tools: the team lets you use only @read, board_\*\./)
+
+  // The limit holds where the Bot works: its own chat and its group Session.
+  const refuse = ctx.listeners.get('tools/execute').find(listener => listener.name === 'refuseLimitedTool')
+  for (const sessionId of ['b', 'gb']) {
+    await assert.rejects(refuse({ name: 'bash', arguments: {}, agent: agentOf(sessionId) }, async () => 'ran'), /bash is not available: Writer may use only @read, board_\*/)
+    assert.equal(await refuse({ name: 'read', arguments: {}, agent: agentOf(sessionId) }, async () => 'ran'), 'ran')
+  }
+  assert.equal(await refuse({ name: 'bash', arguments: {}, agent: agentOf('a') }, async () => 'ran'), 'ran')
+  assert.equal((await call('update-bot', { id: 'b', toolPolicy: { mode: 'all' } })).ok, true)
+  assert.equal(state().bots.b.toolPolicy, undefined)
+  assert.equal(await refuse({ name: 'bash', arguments: {}, agent: agentOf('b') }, async () => 'ran'), 'ran')
+})

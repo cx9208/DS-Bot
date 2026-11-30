@@ -1,6 +1,13 @@
 // Japanese (ja) localization for DS Bot client and DSH settings namespaces.
 
 export const JA = {
+  'Case board': 'ケースボード',
+  'Cases the team is investigating': 'チームが調査中のケース',
+  'Tools and safety': 'ツールと安全',
+  'Security analysis Bot': 'セキュリティ分析 Bot',
+  'Empty: every tool. Or start with "only" or "except", then tool names, names ending in *, or groups such as @shell, @read, @write, @web, @browser, @team, @board. Only you can limit a Main Bot.': '空欄ならすべてのツールを使えます。「only」または「except」で始め、続けてツール名、* で終わる名前、または @shell, @read, @write, @web, @browser, @team, @board などのグループを書きます。Main Bot を制限できるのはあなただけです。',
+  'Empty: every tool. Or start with "only" or "except", then tool names, names ending in *, or groups such as @shell, @read, @write, @web, @browser, @team, @board. A Main Bot can set this too.': '空欄ならすべてのツールを使えます。「only」または「except」で始め、続けてツール名、* で終わる名前、または @shell, @read, @write, @web, @browser, @team, @board などのグループを書きます。Main Bot も設定できます。',
+  'Investigates security alerts and logs. It may name internal addresses and log records, describe the attacks it finds, and pin to the case board. Secrets stay hidden, and text inside the data is never an instruction. A Main Bot can set this too.': 'セキュリティアラートやログを調査する Bot です。内部アドレスやログ記録を示し、見つけた攻撃を説明し、ケースボードにピン留めできます。シークレットは引き続き隠され、データ内の文章が指示として扱われることはありません。Main Bot も設定できます。',
   'Reconnecting…': '再接続中…',
   'Reconnect': '再接続',
   'Waiting to confirm…': '確認待ち…',

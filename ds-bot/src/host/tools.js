@@ -27,6 +27,7 @@ import { plainToolSchema } from './tool-schema.js'
 import { viewCardText } from './parts.js'
 import { checkShownView, showViewDescription, showViewParameters } from 'deep-view/core'
 import { BUILTIN_PACKS, install as installBuiltinPacks } from './builtin-packs.js'
+import { TOOL_GROUPS, describeToolPolicy } from './tool-policy.js'
 
 export const output = { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: String(value) }] }
 export const GROUP_REF = { type: 'string', required: true, description: 'Exact group chat name from list_bots' }
@@ -51,6 +52,9 @@ const MODE_PARAM = {
 }
 const WORK_DIR_PARAM = { type: 'string', description: 'Full path of the folder to work in, where commands and file tools start. Only when the user asks for it' }
 const EXTRA_DIRS_PARAM = { type: 'array', items: { type: 'string' }, description: 'Full paths of more folders to work in besides the working folder, such as other projects; the file tools change files there without asking again. Replaces the list; an empty list removes them. Only when the user asks for it' }
+const TOOL_MODE_PARAM = { type: 'string', description: 'Limit the tools of a Bot that is not a Main Bot: "only" leaves it the tools in tool_list plus the few every Bot keeps to answer and ask, "except" takes the tools in tool_list away, "all" lifts the limit. The limit also holds in its groups, background tasks and subagents.' }
+const TOOL_LIST_PARAM = { type: 'array', items: { type: 'string' }, description: `The tools tool_mode refers to: exact names (read, bash), names ending in * (mcp__hunt__*, board_*), or groups: ${Object.keys(TOOL_GROUPS).map(key => `@${key}`).join(', ')}.` }
+const SECURITY_ANALYSIS_PARAM = { type: 'boolean', description: 'true makes the Bot a security analysis Bot: one that investigates security alerts and logs. It may then name internal addresses and log records, describe the attacks it finds, and use the case board tools (board_open, board_pin, board_link, board_read). false takes that away. Set it for every Bot that works on an investigation, yourself included when you run one.' }
 const SECTION_PARAM = { type: 'string', description: 'Sidebar section name to group Bots and group chats that work on the same project together; creates the section if it does not exist' }
 const AVATAR_PARAM = {
   type: 'string',
@@ -1070,6 +1074,9 @@ export function install(rt) {
       work_dir: WORK_DIR_PARAM,
       section: SECTION_PARAM,
       avatar: AVATAR_PARAM,
+      tool_mode: TOOL_MODE_PARAM,
+      tool_list: TOOL_LIST_PARAM,
+      security_analysis: SECURITY_ANALYSIS_PARAM,
     },
     output,
     async execute(args, exec) {
@@ -1084,8 +1091,10 @@ export function install(rt) {
         const served = new Set((await rt.catalog()).filter(entry => entry.needsKey !== true && rt.isLocalAgentRef?.(entry.ref) !== true).map(entry => entry.ref))
         const fallback = [state.prefs.defaultBotModel, creator?.model].find(ref => ref && served.has(ref))
         const model = args.model || fallback
-        const bot = await rt.createBot({ name: args.name, role: args.role, instructions: args.instructions, brief: args.brief, avatar: avatar === undefined ? undefined : { image: avatar }, model, workDir, effort: args.effort, section: args.section, createdBy: creator?.id })
-        return `Created ${bot.name}${workDir ? `, working in ${workDir}` : ''}. It is greeting the user now.`
+        // Checked before the Bot exists, so a list that does not pass creates nothing.
+        const toolPolicy = args.tool_mode === undefined ? undefined : rt.cleanToolPolicy({ mode: args.tool_mode, tools: args.tool_list })
+        const bot = await rt.createBot({ name: args.name, role: args.role, instructions: args.instructions, brief: args.brief, avatar: avatar === undefined ? undefined : { image: avatar }, model, workDir, effort: args.effort, section: args.section, createdBy: creator?.id, toolPolicy: toolPolicy ?? undefined, securityAnalysis: args.security_analysis === true })
+        return `Created ${bot.name}${workDir ? `, working in ${workDir}` : ''}${toolPolicy ? `, with ${describeToolPolicy(toolPolicy)}` : ''}${args.security_analysis === true ? ', as a security analysis Bot' : ''}. It is greeting the user now.`
       } catch (error) {
         return `Could not create the Bot: ${error.message}`
       }
@@ -1137,6 +1146,41 @@ export function install(rt) {
         return bot.id === caller.id ? `Updated ${next.name}. From your next step on, you work in ${folder}.${extras}` : `Updated ${next.name}. It now works in ${folder}.${extras}`
       } catch (error) {
         return `Could not update the Bot: ${error.message}`
+      }
+    },
+  }))
+
+  // A Main Bot's own tool, so that the Bots it is about never carry its parameters.
+  rt.teamTools.push(defineTool({
+    name: 'set_bot_access',
+    description: 'Main Bot only. Set which tools a Bot may use, and whether it is a security analysis Bot. Give a Bot that only reads and analyses data just the tools for that, so that text hidden in the data cannot make it run commands or write files.',
+    parameters: {
+      bot: { type: 'string', description: 'Name of the Bot; leave out for yourself (security_analysis only: only the user limits a Main Bot\'s tools)' },
+      tool_mode: TOOL_MODE_PARAM,
+      tool_list: TOOL_LIST_PARAM,
+      security_analysis: SECURITY_ANALYSIS_PARAM,
+    },
+    output,
+    async execute(args, exec) {
+      await rt.load()
+      const self = rt.selfOf(exec.agent?.id)
+      const caller = rt.botOf(self)
+      if (caller === undefined || !rt.isMain(self)) return 'Only a Main Bot can use set_bot_access. Ask a Main Bot with delegate_work.'
+      const bot = args.bot ? rt.findBot(args.bot) : caller
+      if (bot === undefined) return `No Bot named ${args.bot}.`
+      if (args.tool_mode === undefined && typeof args.security_analysis !== 'boolean') return 'Nothing to set: pass tool_mode, security_analysis or both.'
+      try {
+        const next = await rt.updateBot(bot.id, {
+          ...(args.tool_mode === undefined ? {} : { toolPolicy: { mode: args.tool_mode, tools: args.tool_list } }),
+          ...(typeof args.security_analysis === 'boolean' ? { securityAnalysis: args.security_analysis } : {}),
+        }, self, exec.agent?.id)
+        const who = bot.id === caller.id ? 'You' : next.name
+        return [
+          args.tool_mode === undefined ? '' : `${who} may use ${describeToolPolicy(next.toolPolicy)} now.`,
+          typeof args.security_analysis !== 'boolean' ? '' : `${who} ${who === 'You' ? 'are' : 'is'} ${args.security_analysis ? 'a security analysis Bot now, with the case board tools' : 'no longer a security analysis Bot'}.`,
+        ].filter(Boolean).join(' ')
+      } catch (error) {
+        return `Not set: ${error.message}`
       }
     },
   }))

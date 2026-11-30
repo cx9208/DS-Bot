@@ -5,6 +5,7 @@ import { CommandPalette } from './palette.js'
 import { GroupSearch } from './group-search.js'
 import { NewChat } from './new-chat.js'
 import { InboxPane } from './inbox.js'
+import { BoardPane } from './board-pane.js'
 import { ExchangeDialog } from './exchange.js'
 import { VoiceMode } from './voice.js'
 import { SettingsDialog } from './settings-entry.js'
@@ -226,6 +227,10 @@ export function Overlays({ useRoster, useUi, useSessions, useSessionStatus, useA
       name: 'inbox', reset: 'inbox',
       onDismiss: () => actions.closeInbox?.(), actions,
     }, createPortal(h(InboxPane, { paneLeft: layout.column, roster, actions, useSessions, useWork, useComputer, useSessionStatus, useBotCompletions, useBrowserHolds, useBrowserTabs, useBrowserPages }), document.body)) : null,
+    ui.board === true && !ui.newChat && !ui.inbox ? h(OverlayBoundary, {
+      name: 'board', reset: 'board',
+      onDismiss: () => actions.closeBoard?.(), actions,
+    }, createPortal(h(BoardPane, { paneLeft: layout.column, actions }), document.body)) : null,
     ui.palette ? h(OverlayBoundary, {
       name: 'palette', reset: paletteToken,
       onDismiss: () => actions.closePalette?.(paletteToken), actions,

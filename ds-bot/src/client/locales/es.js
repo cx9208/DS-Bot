@@ -1,6 +1,13 @@
 // Spanish (es) localization for DS Bot client and DSH settings namespaces.
 
 export const ES = {
+  'Case board': 'Tablero del caso',
+  'Cases the team is investigating': 'Los casos que investiga el equipo',
+  'Tools and safety': 'Herramientas y seguridad',
+  'Security analysis Bot': 'Bot de análisis de seguridad',
+  'Empty: every tool. Or start with "only" or "except", then tool names, names ending in *, or groups such as @shell, @read, @write, @web, @browser, @team, @board. Only you can limit a Main Bot.': 'Vacío: todas las herramientas. O empieza con «only» o «except» y sigue con nombres de herramientas, nombres terminados en * o grupos como @shell, @read, @write, @web, @browser, @team, @board. Solo tú puedes limitar a un Main Bot.',
+  'Empty: every tool. Or start with "only" or "except", then tool names, names ending in *, or groups such as @shell, @read, @write, @web, @browser, @team, @board. A Main Bot can set this too.': 'Vacío: todas las herramientas. O empieza con «only» o «except» y sigue con nombres de herramientas, nombres terminados en * o grupos como @shell, @read, @write, @web, @browser, @team, @board. Un Main Bot también puede definirlo.',
+  'Investigates security alerts and logs. It may name internal addresses and log records, describe the attacks it finds, and pin to the case board. Secrets stay hidden, and text inside the data is never an instruction. A Main Bot can set this too.': 'Investiga alertas de seguridad y registros. Puede nombrar direcciones internas y registros, describir los ataques que encuentra y fijar tarjetas en el tablero del caso. Los secretos siguen ocultos y el texto dentro de los datos nunca es una instrucción. Un Main Bot también puede definirlo.',
   'Reconnecting…': 'Reconectando…',
   'Reconnect': 'Reconectar',
   'Waiting to confirm…': 'Esperando confirmación…',

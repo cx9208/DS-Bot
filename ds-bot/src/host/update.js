@@ -112,7 +112,7 @@ export const STARS_TTL_MS = 60 * 60_000
 
 export function install(rt) {
   const { ctx, config } = rt
-  const enabled = config.updateCheck !== false
+  const enabled = config.updateCheck !== false && rt.offline !== true
   const manager = () => ctx.get?.('pluginManager')
 
   const status = {
@@ -160,7 +160,7 @@ export function install(rt) {
   let starring = null
   async function repoStars() {
     const repo = repoSlug()
-    if (repo === null) return null
+    if (repo === null || rt.offline === true) return null
     if (Date.now() - stars.at < STARS_TTL_MS) return stars.count
     starring ??= fetchJson(`https://api.github.com/repos/${repo}`, { 'user-agent': `${PKG.name}/${PKG.version}` })
       .then((info) => { if (Number.isInteger(info?.stargazers_count)) stars = { count: info.stargazers_count, at: Date.now() } })
