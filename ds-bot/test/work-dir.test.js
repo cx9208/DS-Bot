@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 import { homedir, hostname, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -216,18 +216,42 @@ test('a working folder is a full path to a folder outside the DeepSeek Harness d
   await workingIn('b', project)
 })
 
-test('a new Bot with a folder starts its Session there; others start in the team workspace', async (t) => {
-  const { call, created, project, state, stop } = await start()
+test('a new Bot with a folder starts its Session there; others get a folder of their own in the team workspace', async (t) => {
+  const { call, created, ctx, project, team, state, stop } = await start()
   t.after(stop)
   const made = (await call('create-bot', { name: 'Builder', workDir: project })).value
   assert.equal(made.workDir, project)
   assert.deepEqual(created.at(-1), { cwd: project })
   assert.equal(state().bots[made.id].workDir, project)
-  await call('create-bot', { name: 'Plain' })
+  // Tasks that write in one folder run one at a time, so a Bot gets its own: two Bots
+  // then work side by side, and the team workspace is where they read and copy from.
+  const plain = (await call('create-bot', { name: 'Plain' })).value
+  const own = join(realpathSync(team), 'bots', 'Plain')
+  assert.equal(plain.workDir, own)
+  assert.deepEqual(created.at(-1), { cwd: own })
+  assert.equal(statSync(own).isDirectory(), true)
+  // A name that cannot be a folder name is cleaned, and null asks for the team workspace.
+  assert.equal((await call('create-bot', { name: 'Q/A: one' })).value.workDir, join(realpathSync(team), 'bots', 'Q-A- one'))
+  assert.equal((await call('create-bot', { name: 'Shared', workDir: null })).value.workDir, undefined)
   assert.deepEqual(created.at(-1), { workspaceId: 'w1' })
-  // A copy works in the same folder.
+  // A copy works in the folder the user chose for the original, and gets its own where
+  // the original has its own.
   await call('duplicate-bot', { id: made.id })
   assert.deepEqual(created.at(-1), { cwd: project })
+  const copy = (await call('duplicate-bot', { id: plain.id })).value
+  assert.equal(copy.workDir, join(realpathSync(team), 'bots', copy.name))
+  // The Bot is told what its folder and the workspace around it are for; a Bot the
+  // user gave a folder elsewhere, or one in the team workspace itself, is not.
+  const identity = id => ctx.sections.get('bot-identity').text({ agent: { id } })
+  assert.match(identity(plain.id), new RegExp(`## Your folder and the team workspace\\n- Your folder is ${escapeRegExp(own)}\\. Write your files there`))
+  assert.match(identity(plain.id), new RegExp(`The team workspace ${escapeRegExp(realpathSync(team))} is shared by the whole team\\. Read from it and copy from it freely; do not change or add files there`))
+  assert.equal(identity(made.id).includes('## Your folder and the team workspace'), false)
+  assert.equal(identity('b').includes('## Your folder and the team workspace'), false)
+  // A Main Bot works in the team workspace and collects the Bots' files itself.
+  const chief = identity('a')
+  assert.match(chief, new RegExp(`## The team workspace and the Bots' folders\\n- You work in the team workspace ${escapeRegExp(realpathSync(team))}`))
+  assert.match(chief, new RegExp(`Plain in ${escapeRegExp(own)}`))
+  assert.match(chief, /You may read every one of those folders and copy files out of them/)
 })
 
 test('an idle Bot\'s own chat moves to its new folder at once, and back', async (t) => {
@@ -483,9 +507,10 @@ test('a Bot the Main Bot creates runs on its creator\'s model unless one is name
   })
   t.after(env.stop)
   const made = name => Object.values(env.state().bots).find(bot => bot.name === name)
-  assert.equal(await env.tool('create_bot', { name: 'Editor', role: 'Edit', instructions: 'Edit' }, 'a'), 'Created Editor. It is greeting the user now.')
+  const own = name => join(realpathSync(env.team), 'bots', name)
+  assert.equal(await env.tool('create_bot', { name: 'Editor', role: 'Edit', instructions: 'Edit' }, 'a'), `Created Editor, working in ${own('Editor')}. It is greeting the user now.`)
   assert.equal(made('Editor').model, 'deepseek/v4')
-  assert.equal(await env.tool('create_bot', { name: 'Tester', role: 'Test', instructions: 'Test', model: 'official/pro' }, 'a'), 'Created Tester. It is greeting the user now.')
+  assert.equal(await env.tool('create_bot', { name: 'Tester', role: 'Test', instructions: 'Test', model: 'official/pro' }, 'a'), `Created Tester, working in ${own('Tester')}. It is greeting the user now.`)
   assert.equal(made('Tester').model, 'official/pro')
 })
 

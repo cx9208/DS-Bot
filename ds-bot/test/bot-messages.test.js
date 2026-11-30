@@ -1682,3 +1682,53 @@ test('a message between Bots that the book cannot keep is not sent', { skip: pro
   }
   assert.deepEqual(await exchanges(), [])
 })
+
+// Tasks that write in one folder run one at a time, so work for a Bot whose folder is
+// in use waits. The answer says so: "Delegated" for a work that has not started sends
+// the Main Bot looking for a fault and delegating again.
+test('delegate_work says when the work waits for the folder, and Bots with a folder each run side by side', async (t) => {
+  const saved = team()
+  saved.bots.b.workDir = '/work/shared'
+  saved.bots.c = { id: 'c', name: 'Tester', role: 'Test', sessionId: 'c', createdAt: 3, workDir: '/work/shared' }
+  saved.bots.d = { id: 'd', name: 'Scout', role: 'Look', sessionId: 'd', createdAt: 4, workDir: '/work/scout' }
+  const { agents, tool, stop } = await start(saved)
+  t.after(stop)
+  assert.match(await tool('delegate_work', { to: 'Writer', goal: 'write the first part' }, 'a'), /^Delegated work #W1 to Writer\./)
+  const waits = await tool('delegate_work', { to: 'Tester', goal: 'check the logs' }, 'a')
+  assert.match(waits, /^Queued work #W2 for Tester, not started: Writer's work #W1 is changing files in the same folder \(\/work\/shared\), and tasks that write in one folder run one at a time\. It starts by itself when that ends and its result returns automatically; do not send it again\./)
+  assert.equal(agents.get('c')?.calls.length ?? 0, 0)
+  assert.match(await tool('delegate_work', { to: 'Scout', goal: 'look around' }, 'a'), /^Delegated work #W3 to Scout\./)
+  assert.deepEqual(agents.get('d').calls.map(([kind]) => kind), ['followup'])
+})
+
+// A Main Bot sends work that may overlap without a queue_name, and work that must not
+// overlap into one named queue: those start one at a time, in the order sent, whichever
+// Bots they go to.
+test('works in one named queue run one after the other across Bots; works without one run side by side', async (t) => {
+  const saved = team()
+  saved.bots.b.workDir = '/work/writer'
+  saved.bots.c = { id: 'c', name: 'Tester', role: 'Test', sessionId: 'c', createdAt: 3, workDir: '/work/tester' }
+  saved.bots.d = { id: 'd', name: 'Scout', role: 'Look', sessionId: 'd', createdAt: 4, workDir: '/work/scout' }
+  const { rt, agents, emit, tool, stop } = await start(saved)
+  t.after(stop)
+  const calls = id => agents.get(id)?.calls.length ?? 0
+  assert.match(await tool('delegate_work', { to: 'Writer', goal: 'draft the report', queue_name: ' Report ' }, 'a'), /^Delegated work #W1 to Writer\./)
+  const second = await tool('delegate_work', { to: 'Tester', goal: 'check the draft', queue_name: 'report' }, 'a')
+  assert.match(second, /^Queued work #W2 for Tester in the queue "report", behind #W1 \(Writer, running\)\. It starts by itself when that one has ended, and its result returns automatically; do not send it again\./)
+  const third = await tool('delegate_work', { to: 'Scout', goal: 'file the report', queue_name: 'report' }, 'a')
+  assert.match(third, /^Queued work #W3 for Scout in the queue "report", behind #W1 \(Writer, running\), #W2 \(Tester, queued\)\. It starts by itself when they have ended/)
+  assert.deepEqual([calls('b'), calls('c'), calls('d')], [1, 0, 0])
+  // Work outside the queue starts at once, also for a Bot that has work waiting in it.
+  assert.match(await tool('delegate_work', { to: 'Scout', goal: 'look at the logs' }, 'a'), /^Delegated work #W4 to Scout\./)
+  assert.deepEqual([calls('b'), calls('c'), calls('d')], [1, 0, 1])
+  assert.match(await tool('delegate_work', { to: 'Tester', goal: 'x', queue_name: 'report', deliver_to: 'user' }, 'a'), /^Not sent: a queue_name orders works whose results return to you/)
+  // The first one ends: the second starts by itself, and the third still waits for it.
+  const first = agents.get('b').calls[0][1]
+  emit('b', 'turn/start', { turn: 1 })
+  emit('b', 'user/message', { content: first.content, source: first.source })
+  emit('b', 'assistant/message', assistantText('drafted'))
+  emit('b', 'turn/end', { turn: 1, reason: { kind: 'completed' } })
+  await settled(() => calls('c') >= 1)
+  assert.deepEqual(rt.coordDb.listWorks({ kind: 'task' }).filter(work => work.meta?.queue === 'report').map(work => [work.workRef, work.status]).sort(), [['W1', 'done'], ['W2', 'running'], ['W3', 'queued']])
+  assert.equal(calls('d'), 1)
+})

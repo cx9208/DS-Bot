@@ -8,7 +8,7 @@
 'use strict'
 
 const ZH = {
-  'Case board': '案件板', 'Case': '案件', 'Chain only': '只看攻击链', 'Tidy up': '整理', 'Report': '报告', 'Pin a note': '钉一张便签',
+  'Case board': '案件板', 'Case': '案件', 'Tidy up': '整理', 'Report': '报告', 'Pin a note': '钉一张便签',
   'Zoom in': '放大', 'Zoom out': '缩小', 'Fit the wall': '适应窗口',
   'lead': '线索', 'entity': '对象', 'event': '事件', 'evidence': '证据', 'hypothesis': '推断', 'gap': '疑点', 'injection': '注入', 'note': '便签',
   'open': '待查', 'confirmed': '已确认', 'refuted': '已排除',
@@ -26,16 +26,26 @@ const ZH = {
   'pin': '钉上', 'change': '修改', 'remove': '取下', 'tie': '连线', 'cut': '剪线', 'rename': '改名', 'archive': '归档', 'restore': '恢复',
 }
 Object.assign(ZH, {
-  'Cork wall': '软木板', 'Bots': 'Bot', 'Bots on the case': '案件成员', 'Bots · {n}': 'Bot · {n}', 'Main Bot': '主 Bot',
-  'The Bots you tick work on this case: they pin what they find to its board. A Main Bot can put Bots on a case too.': '勾选的 Bot 参与这个案件，把发现钉到这块板上。Main Bot 也可以分配成员。',
+  'Case': '案情', 'Case brief and Bots': '案情和成员', 'Case · {n} Bots': '案情 · {n} 个 Bot', 'Main Bot': '主 Bot',
+  'Brief': '案情说明', 'Save the brief': '保存案情说明', 'Saved': '已保存', 'No brief is written yet.': '还没有写案情说明。',
+  'What happened or is suspected, which data there is and where, the time range, and what to find out. The Bots on the case read it.': '发生了什么或怀疑什么、有哪些数据和它们在哪、时间范围、要查清什么。案件上的 Bot 都会读到。',
+  'The Bots you tick work on this case and pin what they find to its board. Ticking a Bot does not start it: tell it, or a Main Bot, what its part is.': '勾选的 Bot 参与这个案件，把发现钉到这块板上。勾选不会让 Bot 开始工作：还要告诉它或 Main Bot 它负责哪一部分。',
   'Entities': '对象', 'Attack chain': '攻击链', 'Evidence and hypotheses': '证据与推断', 'Leads and open questions': '线索与疑点',
   'No step has a time yet': '还没有带时间的攻击步骤', 'time unknown': '时间未知',
   '+{n}s': '+{n} 秒', '+{n} min': '+{n} 分钟', '+{n} h': '+{n} 小时', '+{n} d': '+{n} 天',
   'host': '主机', 'address': '地址', 'account': '账号', 'process': '进程', 'file': '文件', 'domain': '域名',
+  'attacker': '攻击者', 'server': '服务器', 'database': '数据库', 'network device': '网络设备', 'security device': '安全设备',
+  'application': '应用', 'email': '邮箱', 'cloud resource': '云资源', 'malware': '恶意程序', 'other': '其他',
   'assign': '加入案件', 'unassign': '移出案件', 'Status': '状态',
   'reconnaissance': '侦察', 'resource development': '资源开发', 'initial access': '初始访问', 'execution': '执行', 'persistence': '持久化',
   'privilege escalation': '权限提升', 'defense evasion': '防御规避', 'credential access': '凭据访问', 'discovery': '发现',
   'lateral movement': '横向移动', 'collection': '收集', 'command and control': '命令与控制', 'exfiltration': '数据外传', 'impact': '影响',
+})
+Object.assign(ZH, {
+  'Timeline': '时间线', 'Assets': '资产', 'View': '视角', 'Not on the attack path yet': '尚未连入攻击路径',
+  '{n} steps name no source or target and are not drawn here': '有 {n} 步没有写来源和目标，这里画不出来',
+  'No step names a source and a target yet. This view draws the attack path from them.': '还没有哪一步写了来源和目标。这个视角靠它们画出攻击路径。',
+  'Step {n}': '第 {n} 步',
 })
 const zh = (navigator.language || '').toLowerCase().startsWith('zh')
 const t = (key, vars) => {
@@ -59,15 +69,13 @@ const LANES = [
   { id: 'support', name: 'Evidence and hypotheses', rows: 2, slot: COL, kinds: ['evidence', 'hypothesis'] },
   { id: 'loose', name: 'Leads and open questions', rows: 2, slot: COL, kinds: ['lead', 'gap', 'injection', 'note'] },
 ]
-// How tall one row of a lane is: paper on the cork wall is taller than a plain card.
-const ROW_H = { clean: { entity: 114, chain: 158, support: 136, loose: 126 }, cork: { entity: 132, chain: 226, support: 190, loose: 184 } }
+// How tall one row of each lane is.
+const ROW_H = { entity: 114, chain: 158, support: 136, loose: 126 }
 const LANE_HEAD = 30
 const AXIS_H = 58
 // ATT&CK tactics in kill-chain order, each with its colour on the axis and its cards.
 const TACTICS = ['reconnaissance', 'resource development', 'initial access', 'execution', 'persistence', 'privilege escalation', 'defense evasion', 'credential access', 'discovery', 'lateral movement', 'collection', 'command and control', 'exfiltration', 'impact']
 const PHASE_INK = ['#8e8e93', '#a2845e', '#e0554a', '#e8833a', '#c9960c', '#7f9c12', '#34a853', '#1fa58f', '#1a9fc7', '#3b82f6', '#6366f1', '#8b5cf6', '#c44fd0', '#d6457f']
-const PINS = ['#cf352a', '#2b6cb0', '#2f8a55', '#d99a12', '#7a4fb0', '#d8d2c4', '#c2557e', '#1f8f96']
-const USER_PIN = '#b8862a'
 const POLL_MS = 2000
 const SVG = 'http://www.w3.org/2000/svg'
 // One stroke weight for every drawn mark on the page.
@@ -76,15 +84,40 @@ const ICONS = {
   host: 'M8 10h32v22H8zM18 40h12M24 32v8', address: 'M24 6a18 18 0 1 0 0 36a18 18 0 0 0 0-36zM6 24h36M24 6c-6 5-6 31 0 36M24 6c6 5 6 31 0 36',
   account: 'M24 24a8 8 0 1 0 0-16a8 8 0 0 0 0 16zM8 42c1-9 7-13 16-13s15 4 16 13', process: 'M7 9h34v30H7zM14 20l6 5l-6 5M24 31h10',
   file: 'M13 5h15l9 9v29H13zM28 5v9h9M19 24h12M19 31h12', domain: 'M24 6a18 18 0 1 0 0 36a18 18 0 0 0 0-36zM9 17h30M9 31h30M24 6v36',
+  attacker: 'M24 5c-9 0-14 7-14 16v7c0 3 2 5 5 5h18c3 0 5-2 5-5v-7c0-9-5-16-14-16zM16 25c0-5 3-8 8-8s8 3 8 8M19 25h3M26 25h3M8 43c1-5 4-8 9-10M40 43c-1-5-4-8-9-10',
+  server: 'M8 7h32v14H8zM8 27h32v14H8zM14 14h2M14 34h2M24 14h10M24 34h10',
+  database: 'M10 12c0-3 6-6 14-6s14 3 14 6v24c0 3-6 6-14 6s-14-3-14-6zM10 12c0 3 6 6 14 6s14-3 14-6M10 24c0 3 6 6 14 6s14-3 14-6',
+  network: 'M6 27h36v12H6zM13 33h2M20 33h2M27 33h2M34 33h2M24 27V9M17 16l7-7l7 7',
+  firewall: 'M6 10h36v28H6zM6 19h36M6 29h36M18 10v9M30 10v9M12 19v10M24 19v10M36 19v10M18 29v9M30 29v9',
+  application: 'M6 9h36v30H6zM6 18h36M12 13.5h1M17 13.5h1M14 27h20M14 33h12',
+  email: 'M6 11h36v26H6zM6 13l18 14l18-14',
+  cloud: 'M14 37h22a8 8 0 0 0 1-16a11 11 0 0 0-21-2a9 9 0 0 0-2 18z',
+  malware: 'M24 14c6 0 9 5 9 12s-3 13-9 13s-9-6-9-13s3-12 9-12zM18 14l-3-5M30 14l3-5M15 23H7M15 31H8M33 23h8M33 31h7M24 20v19',
+  other: 'M24 6l16 9v18l-16 9l-16-9V15z',
 }
+// The types a Bot is asked to choose from (store.js), then the words Bots use anyway.
+const ENTITY_ICONS = ['attacker', 'host', 'server', 'database', 'network', 'firewall', 'application', 'cloud', 'address', 'domain', 'account', 'email', 'process', 'file', 'malware']
+const TYPE_LABEL = { network: 'network device', firewall: 'security device', cloud: 'cloud resource' }
+const typeLabel = type => t(TYPE_LABEL[type] ?? type)
 const entityIcon = (type) => {
-  const text = String(type ?? '').toLowerCase()
-  if (/host|server|device|machine|主机|设备|服务器/.test(text)) return 'host'
-  if (/account|user|账号|用户/.test(text)) return 'account'
+  const text = String(type ?? '').trim().toLowerCase()
+  if (ENTITY_ICONS.includes(text)) return text
+  if (/attack|adversar|threat|actor|intruder|hacker|apt|攻击者|攻击方|黑客|团伙/.test(text)) return 'attacker'
+  if (/malware|trojan|virus|ransom|backdoor|webshell|implant|木马|病毒|后门|恶意|样本/.test(text)) return 'malware'
+  if (/database|\bdb\b|sql|oracle|mongo|redis|数据库/.test(text)) return 'database'
+  if (/firewall|waf|\bids\b|\bips\b|\bedr\b|siem|security device|防火墙|安全设备|堡垒机/.test(text)) return 'firewall'
+  if (/network|router|switch|gateway|vpn|proxy|load ?balancer|网络设备|路由|交换机|网关|代理/.test(text)) return 'network'
+  if (/mail|邮件|邮箱/.test(text)) return 'email'
+  if (/cloud|bucket|\boss\b|\bs3\b|云/.test(text)) return 'cloud'
+  if (/app|service|web|site|\bapi\b|system|应用|服务|网站|系统|中间件/.test(text)) return 'application'
+  if (/server|服务器/.test(text)) return 'server'
+  if (/host|device|machine|workstation|endpoint|terminal|laptop|\bpc\b|主机|设备|终端|电脑/.test(text)) return 'host'
+  if (/account|user|credential|账号|用户|凭据/.test(text)) return 'account'
   if (/process|command|进程|命令/.test(text)) return 'process'
   if (/file|hash|文件/.test(text)) return 'file'
   if (/domain|url|dns|域名/.test(text)) return 'domain'
-  return 'address'
+  if (/address|\bip\b|地址/.test(text)) return 'address'
+  return 'other'
 }
 
 const $ = id => document.getElementById(id)
@@ -123,8 +156,8 @@ const api = async (endpoint, payload) => {
 const state = {
   boards: [], boardId: undefined, rev: undefined, cards: new Map(), links: [],
   pos: new Map(), tx: 60, ty: 30, scale: 1, fitted: false,
-  members: [], team: [], steps: new Map(), lanes: [], bottom: 0, look: 'clean',
-  hidden: new Set(), chainOnly: false, openId: undefined, panel: undefined,
+  members: [], brief: '', briefDraft: undefined, team: [], steps: new Map(), lanes: [], bottom: 0, view: 'timeline', graph: undefined,
+  hidden: new Set(), openId: undefined, panel: undefined,
   lastOk: Date.now(), down: false, wantNew: false, drag: undefined, seen: new Set(), seenLinks: new Set(), first: true,
 }
 const wall = $('wall')
@@ -137,8 +170,6 @@ const laneNames = $('lane-names')
 const nodes = new Map()
 
 const hash = (text) => { let n = 0; for (const ch of String(text)) n = (n * 31 + ch.codePointAt(0)) >>> 0; return n }
-const pinInk = by => (by ? PINS[hash(by) % PINS.length] : USER_PIN)
-const tilt = id => (((id * 37) % 9) - 4) * 0.42
 const pad = n => String(n).padStart(2, '0')
 const clock = (iso) => {
   const d = new Date(iso)
@@ -171,6 +202,42 @@ const elapsed = (from, to) => {
   return t('+{n} d', { n: Math.round(seconds / 86400) })
 }
 
+// The rows of the chain. Steps tied with "then" strings form routes: an entry (a step
+// that leads on and that nothing leads to) starts a row, and a step stands on the row
+// of the step that led to it. Where one step leads to several, the one the longest
+// run of steps follows carries the row on and each other one starts a row of its own;
+// where routes meet, the step stands on the upper row. The steps one step led to
+// that lead no further share one row below it: a jump from one host to many is one
+// row, not many. Steps nobody tied stand on the first row. Every step keeps its own
+// column, so the rows share the time axis.
+function chainRows(events) {
+  const at = new Map(events.map((card, index) => [card.id, index]))
+  const before = new Map()
+  const after = new Map()
+  for (const link of state.links) {
+    if (link.kind !== 'then' || link.from === link.to || !at.has(link.from) || !at.has(link.to)) continue
+    const [from, to] = at.get(link.from) < at.get(link.to) ? [link.from, link.to] : [link.to, link.from]
+    before.set(to, [...(before.get(to) ?? []), from])
+    after.set(from, [...(after.get(from) ?? []), to])
+  }
+  const run = new Map()
+  for (const card of events.toReversed()) run.set(card.id, 1 + Math.max(0, ...(after.get(card.id) ?? []).map(id => run.get(id))))
+  const heir = id => after.get(id).toSorted((a, b) => run.get(b) - run.get(a) || at.get(a) - at.get(b))[0]
+  const row = new Map()
+  const fan = new Map()
+  let rows = 0
+  for (const card of events) {
+    const from = before.get(card.id) ?? []
+    const lead = from.filter(id => heir(id) === card.id).map(id => row.get(id)).sort((a, b) => a - b)[0]
+    if (lead !== undefined) row.set(card.id, lead)
+    else if (from.length > 0 && !after.has(card.id)) {
+      if (!fan.has(from[0])) { fan.set(from[0], rows); rows += 1 }
+      row.set(card.id, fan.get(from[0]))
+    } else if (from.length > 0 || after.has(card.id)) { row.set(card.id, rows); rows += 1 }
+    else row.set(card.id, 0)
+  }
+  return row
+}
 // Where cards stand that the user has not placed. The steps of the attack take one
 // column each, in time order. Every other card goes to the lane of its kind, in the
 // column of the earliest step it is tied to (or of the step at its own time), and
@@ -179,7 +246,8 @@ const elapsed = (from, to) => {
 function layout() {
   const cards = [...state.cards.values()]
   const events = cards.filter(card => card.kind === 'event').sort(byTime)
-  const spot = new Map(events.map((card, index) => [card.id, { lane: 'chain', x: X0 + index * COL, row: 0 }]))
+  const rows = chainRows(events)
+  const spot = new Map(events.map((card, index) => [card.id, { lane: 'chain', x: X0 + index * COL, row: rows.get(card.id) }]))
   state.steps = new Map(events.filter(card => card.status !== 'refuted').map((card, index) => [card.id, index + 1]))
   const tiedTo = id => state.links.filter(link => link.from === id || link.to === id).map(link => (link.from === id ? link.to : link.from))
   const stepAt = time => events.filter(event => event.time && event.time <= time).at(-1)
@@ -204,15 +272,14 @@ function layout() {
       spot.set(card.id, { lane: lane.id, x: X0 + place.slot * lane.slot + (lane.slot === COL ? (WIDTH.event - widthOf(card.kind)) / 2 : 2), row: place.row })
     }
   }
-  const rowHeight = ROW_H[state.look] ?? ROW_H.clean
   const pos = new Map()
   let top = 12
   state.lanes = []
   for (const lane of LANES) {
     const here = [...spot].filter(([, at]) => at.lane === lane.id)
     if (here.length === 0) continue
-    const height = LANE_HEAD + (Math.max(...here.map(([, at]) => at.row)) + 1) * rowHeight[lane.id]
-    for (const [id, at] of here) pos.set(id, { x: at.x, y: top + LANE_HEAD + at.row * rowHeight[lane.id] })
+    const height = LANE_HEAD + (Math.max(...here.map(([, at]) => at.row)) + 1) * ROW_H[lane.id]
+    for (const [id, at] of here) pos.set(id, { x: at.x, y: top + LANE_HEAD + at.row * ROW_H[lane.id] })
     state.lanes.push({ id: lane.id, name: lane.name, top, height })
     top += height
   }
@@ -220,7 +287,7 @@ function layout() {
   for (const card of cards) if (Number.isFinite(card.x) && Number.isFinite(card.y)) pos.set(card.id, { x: card.x, y: card.y })
   state.pos = pos
 }
-const pinPoint = (id) => {
+const topOf = (id) => {
   const card = state.cards.get(id)
   const pos = state.pos.get(id)
   return card && pos ? { x: pos.x + widthOf(card.kind) / 2, y: pos.y + 7 } : undefined
@@ -244,16 +311,13 @@ function cardNode(card) {
 function fillCard(node, card) {
   node.className = `card card-${card.kind}${node.classList.contains('is-dragging') ? ' is-dragging' : ''}`
   node.dataset.status = card.status
-  node.style.setProperty('--tilt', `${tilt(card.id)}deg`)
   node.setAttribute('aria-label', `${card.ref}, ${t(card.kind)}, ${t(card.status)}: ${card.title}`)
-  const pin = el('span', { class: 'pin' })
-  pin.style.setProperty('--pin', pinInk(card.by))
   if (card.kind === 'entity') {
     const type = entityIcon(card.entityType)
-    node.replaceChildren(pin,
+    node.replaceChildren(
       el('div', { class: 'glyph', 'data-type': type }, icon(type, 48)),
       el('h2', { class: 'card-title', text: card.title }),
-      el('p', { class: 'card-meta', text: `${card.ref} · ${t(type)}` }))
+      el('p', { class: 'card-meta', text: `${card.ref} · ${typeLabel(type)}` }))
     return
   }
   const step = state.steps.get(card.id)
@@ -276,7 +340,6 @@ function fillCard(node, card) {
     card.evidence?.length ? el('span', { text: t('{n} records', { n: card.evidence.length }) }) : null,
     el('span', { class: 'card-by', text: who(card.by) }))
   node.replaceChildren(...[
-    pin,
     head,
     el('h2', { class: 'card-title', text: card.title }),
     route,
@@ -293,18 +356,9 @@ function placeCards() {
     node.style.top = `${pos.y}px`
   }
 }
-// A string's line. On the plain board a "then" string leaves a step on its right and
-// enters the next on its left, and every other string runs between the facing edges
-// of its two cards; on the cork wall every string sags from pin to pin.
-function stringPath(link) {
-  if (state.look === 'cork') {
-    const a = pinPoint(link.from)
-    const b = pinPoint(link.to)
-    if (!a || !b) return undefined
-    const sag = Math.min(70, Math.hypot(b.x - a.x, b.y - a.y) * 0.13)
-    const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 + sag }
-    return { d: `M${a.x} ${a.y} Q${mid.x} ${mid.y} ${b.x} ${b.y}`, end: b, angle: Math.atan2(b.y - mid.y, b.x - mid.x) * 180 / Math.PI, back: 9, at: { x: a.x * 0.25 + mid.x * 0.5 + b.x * 0.25, y: a.y * 0.25 + mid.y * 0.5 + b.y * 0.25 } }
-  }
+// A string's line. A "then" string leaves a step on its right and enters the next on
+// its left; every other string runs between the facing edges of its two cards.
+function stringPath(link, steps = []) {
   const a = boxOf(link.from)
   const b = boxOf(link.to)
   if (!a || !b) return undefined
@@ -312,10 +366,33 @@ function stringPath(link) {
   const side = box => box.y + Math.min(box.h / 2, 64)
   if (link.kind === 'then' && b.x >= a.x + a.w - 12) {
     p = { x: a.x + a.w, y: side(a) }; q = { x: b.x, y: side(b) }
+    const free = y => !steps.some(box => box.id !== link.from && box.id !== link.to && box.x < q.x && box.x + box.w > p.x && y > box.y - 6 && y < box.y + box.h + 6)
+    const line = (d, at, turn = 0, end = q) => ({ d, end, angle: turn, at })
+    const level = Math.abs(p.y - q.y) < 24
+    if (level && !free(p.y)) {
+      // Steps of other routes stand between the two: the string goes over their tops.
+      const from = { x: a.x + a.w - 28, y: a.y }
+      const to = { x: b.x + 28, y: b.y }
+      return line(`M${from.x} ${from.y} C${from.x + 24} ${from.y - 34} ${to.x - 24} ${to.y - 34} ${to.x} ${to.y}`, { x: (from.x + to.x) / 2, y: Math.min(from.y, to.y) - 30 }, Math.atan2(34, 24) * 180 / Math.PI, to)
+    }
+    // To a step on another row: down the gap right after this step and along the
+    // row of the next one, or along this row and down the gap right before the next
+    // one, whichever crosses no step.
+    const gap = 26
+    if (!level && q.x - p.x >= 2 * gap) {
+      const far = q.x - p.x > 160
+      if (free(q.y)) return line(`M${p.x} ${p.y} C${p.x + gap} ${p.y} ${p.x + gap} ${q.y} ${p.x + 2 * gap} ${q.y} L${q.x} ${q.y}`, far ? { x: (p.x + 2 * gap + q.x) / 2, y: q.y - 12 } : { x: p.x + gap, y: (p.y + q.y) / 2 })
+      if (free(p.y)) return line(`M${p.x} ${p.y} L${q.x - 2 * gap} ${p.y} C${q.x - gap} ${p.y} ${q.x - gap} ${q.y} ${q.x} ${q.y}`, far ? { x: (p.x + q.x - 2 * gap) / 2, y: p.y - 12 } : { x: q.x - gap, y: (p.y + q.y) / 2 })
+      // Steps stand in the way on both rows, as on a row of jumps from one step:
+      // along a rail over that row and down into the step.
+      const rail = b.y - 14
+      const drop = { x: b.x + 28, y: b.y }
+      if (free(rail)) return line(`M${p.x} ${p.y} C${p.x + gap} ${p.y} ${p.x + gap} ${rail} ${p.x + 2 * gap} ${rail} L${drop.x - 10} ${rail} Q${drop.x} ${rail} ${drop.x} ${drop.y}`, { x: (p.x + 2 * gap + drop.x) / 2, y: rail - 12 }, 90, drop)
+    }
     const reach = Math.max(26, (q.x - p.x) / 2)
     c1 = { x: p.x + reach, y: p.y }; c2 = { x: q.x - reach, y: q.y }; angle = 0
     // Its label stands over the gap between the two steps, clear of both cards.
-    return { d: `M${p.x} ${p.y} C${c1.x} ${c1.y} ${c2.x} ${c2.y} ${q.x} ${q.y}`, end: q, angle, back: 0, at: { x: (p.x + q.x) / 2, y: Math.min(a.y, b.y) - 14 } }
+    return { d: `M${p.x} ${p.y} C${c1.x} ${c1.y} ${c2.x} ${c2.y} ${q.x} ${q.y}`, end: q, angle, at: { x: (p.x + q.x) / 2, y: Math.min(a.y, b.y) - 14 } }
   } else if (b.y >= a.y + a.h || a.y >= b.y + b.h) {
     const down = b.y >= a.y + a.h
     p = { x: a.x + a.w / 2, y: down ? a.y + a.h : a.y }; q = { x: b.x + b.w / 2, y: down ? b.y : b.y + b.h }
@@ -327,25 +404,26 @@ function stringPath(link) {
     const lift = Math.min(90, 30 + Math.abs(q.x - p.x) * 0.12)
     c1 = { x: p.x, y: p.y - lift }; c2 = { x: q.x, y: q.y - lift }; angle = 90
   }
-  return { d: `M${p.x} ${p.y} C${c1.x} ${c1.y} ${c2.x} ${c2.y} ${q.x} ${q.y}`, end: q, angle, back: 0, at: { x: (p.x + 3 * c1.x + 3 * c2.x + q.x) / 8, y: (p.y + 3 * c1.y + 3 * c2.y + q.y) / 8 } }
+  return { d: `M${p.x} ${p.y} C${c1.x} ${c1.y} ${c2.x} ${c2.y} ${q.x} ${q.y}`, end: q, angle, at: { x: (p.x + 3 * c1.x + 3 * c2.x + q.x) / 8, y: (p.y + 3 * c1.y + 3 * c2.y + q.y) / 8 } }
 }
 function drawStrings() {
+  if (state.view === 'assets') { drawHops(); return }
   const fresh = []
   const groups = []
+  const steps = [...state.cards.values()].filter(card => card.kind === 'event').map(card => ({ id: card.id, ...boxOf(card.id) })).filter(box => box.x !== undefined)
   for (const link of state.links) {
-    const line = stringPath(link)
+    const line = stringPath(link, steps)
     if (!line) continue
     const path = svg('path', { class: 'string', 'data-kind': link.kind, d: line.d })
     const group = svg('g', { class: 'string-group', 'data-kind': link.kind, 'data-from': link.from, 'data-to': link.to }, path)
     if (link.kind === 'then') {
       // The direction of the chain: a head where the string reaches the next step.
-      const turn = line.angle * Math.PI / 180
-      group.append(svg('path', { class: 'string-head', d: 'M-11 -5L0 0L-11 5z', transform: `translate(${line.end.x - Math.cos(turn) * line.back} ${line.end.y - Math.sin(turn) * line.back}) rotate(${line.angle})` }))
+      group.append(svg('path', { class: 'string-head', d: 'M-11 -5L0 0L-11 5z', transform: `translate(${line.end.x} ${line.end.y}) rotate(${line.angle})` }))
     }
     if (link.label) {
       const width = Math.min(170, 14 + [...link.label].reduce((sum, ch) => sum + (ch.codePointAt(0) > 0x2e7f ? 11.5 : 6.3), 0))
       group.append(svg('g', { class: 'string-tag', transform: `translate(${line.at.x} ${line.at.y})` },
-        svg('rect', { x: -width / 2, y: -9, width, height: 18, rx: state.look === 'cork' ? 1.5 : 9 }),
+        svg('rect', { x: -width / 2, y: -9, width, height: 18, rx: 9 }),
         Object.assign(svg('text', {}), { textContent: link.label.length > 26 ? `${link.label.slice(0, 25)}…` : link.label })))
     }
     const key = `${link.from}>${link.to}>${link.kind}`
@@ -358,6 +436,192 @@ function drawStrings() {
     path.style.setProperty('--len', String(Math.ceil(path.getTotalLength())))
     path.classList.add('is-new')
   }
+  markFocus()
+}
+
+// The asset view: the same steps, drawn by where they went. Every source and target a
+// step names is a node, with the icon of the entity card of that name when there is
+// one, and every step is an arrow from its source to its target. The first step that
+// reaches a node decides where it stands: one column right of the node the attacker
+// came from. So a host that led to several others fans out to them, and every entry
+// point starts a tree of its own.
+const GRAPH = { x0: 40, y0: 70, col: 320, row: 124, node: 120, glyph: 52 }
+const nameKey = text => String(text ?? '').trim().toLowerCase()
+const guessIcon = (name) => {
+  if (/attacker|adversary|threat actor|攻击者|攻击方|黑客/.test(name)) return 'attacker'
+  if (/^\d{1,3}(\.\d{1,3}){3}(:\d+)?$|^[0-9a-f]*(:[0-9a-f]*){2,}$/i.test(name)) return 'address'
+  if (/\.(exe|dll|ps1|bat|cmd|sh|py|js|vbs)$/i.test(name)) return 'process'
+  if (/^[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(name)) return 'domain'
+  return 'host'
+}
+function assetGraph() {
+  const entities = [...state.cards.values()].filter(card => card.kind === 'entity').sort((a, b) => a.id - b.id)
+  const named = entities.map(card => ({ card, title: nameKey(card.title), parts: nameKey(card.title).split(/[\s·,;|()（）]+/).filter(Boolean) }))
+  // "WS-12" on a step is the entity "WS-12 · 10.0.0.12": the whole title, one part of it, or a long enough piece.
+  const entityOf = key => (named.find(entry => entry.title === key) ?? named.find(entry => entry.parts.includes(key)) ?? (key.length >= 4 ? named.find(entry => entry.title.includes(key)) : undefined))?.card
+  const found = new Map()
+  const put = (id, entity, name) => {
+    if (!found.has(id)) found.set(id, { id, entity, name: entity ? entity.title : name, type: entity ? entityIcon(entity.entityType) : guessIcon(nameKey(name)), acts: [], kids: [] })
+    return found.get(id)
+  }
+  const nodeOf = (name) => {
+    const key = nameKey(name)
+    if (key === '') return undefined
+    const entity = entityOf(key)
+    return entity ? put(`c${entity.id}`, entity) : put(`n${key}`, undefined, String(name).trim())
+  }
+  const pairs = new Map()
+  let loose = 0
+  const steps = [...state.cards.values()].filter(card => state.steps.has(card.id)).sort((a, b) => state.steps.get(a.id) - state.steps.get(b.id))
+  for (const step of steps) {
+    const from = nodeOf(step.source)
+    const to = nodeOf(step.target)
+    if (from && to && from !== to) {
+      const key = `${from.id}>${to.id}`
+      if (!pairs.has(key)) pairs.set(key, { from, to, steps: [] })
+      pairs.get(key).steps.push(step)
+      continue
+    }
+    // A step with one end, or none but a string to an entity, happened on that node.
+    const tied = from ?? to ?? state.links.map(link => state.cards.get(link.from === step.id ? link.to : link.to === step.id ? link.from : undefined))
+      .filter(card => card?.kind === 'entity').sort((a, b) => a.id - b.id).map(card => put(`c${card.id}`, card))[0]
+    if (tied) tied.acts.push(step)
+    else loose += 1
+  }
+  const roots = []
+  const reach = (node, parent) => {
+    if (node.depth !== undefined) return
+    node.depth = parent ? parent.depth + 1 : 0
+    node.parent = parent
+    ;(parent ? parent.kids : roots).push(node)
+  }
+  for (const pair of pairs.values()) { reach(pair.from); reach(pair.to, pair.from) }
+  for (const node of found.values()) reach(node)
+  let next = 0
+  const place = (node) => {
+    for (const kid of node.kids) place(kid)
+    if (node.kids.length === 0) { node.row = next; next += 1 } else node.row = (node.kids[0].row + node.kids.at(-1).row) / 2
+    node.x = GRAPH.x0 + node.depth * GRAPH.col
+    node.y = GRAPH.y0 + node.row * GRAPH.row
+  }
+  for (const root of roots) { place(root); next += 0.3 }
+  // Entities no step has reached stand below the path.
+  const rest = entities.filter(card => card.status !== 'refuted' && !found.has(`c${card.id}`))
+  const restTop = GRAPH.y0 + (found.size > 0 ? next * GRAPH.row + 46 : 0)
+  const idle = rest.map((card, index) => ({ id: `c${card.id}`, entity: card, name: card.title, type: entityIcon(card.entityType), acts: [], x: GRAPH.x0 + (index % 8) * 150, y: restTop + Math.floor(index / 8) * GRAPH.row }))
+  const all = [...found.values(), ...idle]
+  const box = all.length === 0 ? undefined : {
+    minX: GRAPH.x0 - 24, maxX: Math.max(...all.map(node => node.x)) + GRAPH.node + 24,
+    minY: GRAPH.y0 - 64, maxY: Math.max(...all.map(node => node.y)) + GRAPH.row,
+  }
+  return { nodes: [...found.values()], pairs: [...pairs.values()], idle, restTop, loose, box }
+}
+// The arrow of the steps from one node to another. To a node this one led to: out
+// to the right, along a shared trunk and into the node from the left, so several
+// fan out as a tree. Every other arrow is a shallow curve from icon to icon.
+function hopLine({ from, to }) {
+  const edge = (GRAPH.node - GRAPH.glyph) / 2
+  const mid = GRAPH.glyph / 2
+  if (to.parent === from) {
+    const p = { x: from.x + edge + GRAPH.glyph + 4, y: from.y + mid }
+    const q = { x: to.x + edge - 5, y: to.y + mid }
+    const trunk = p.x + 22
+    const spots = [{ x: (trunk + q.x) / 2 + 2, y: q.y }]
+    if (Math.abs(q.y - p.y) < 1) return { d: `M${p.x} ${p.y} H${q.x}`, end: q, angle: 0, spots }
+    const turn = Math.sign(q.y - p.y) * Math.min(12, Math.abs(q.y - p.y) / 2)
+    return { d: `M${p.x} ${p.y} H${trunk - 12} Q${trunk} ${p.y} ${trunk} ${p.y + turn} V${q.y - turn} Q${trunk} ${q.y} ${trunk + 12} ${q.y} H${q.x}`, end: q, angle: 0, spots }
+  }
+  const a = { x: from.x + GRAPH.node / 2, y: from.y + mid }
+  const b = { x: to.x + GRAPH.node / 2, y: to.y + mid }
+  const length = Math.hypot(b.x - a.x, b.y - a.y) || 1
+  const unit = { x: (b.x - a.x) / length, y: (b.y - a.y) / length }
+  const p = { x: a.x + unit.x * 34, y: a.y + unit.y * 34 }
+  const q = { x: b.x - unit.x * 37, y: b.y - unit.y * 37 }
+  // The bow is always to the left of the way it goes, so the way back is a second curve.
+  const bow = Math.min(46, length * 0.12)
+  const c = { x: (p.x + q.x) / 2 + unit.y * bow, y: (p.y + q.y) / 2 - unit.x * bow }
+  const on = part => ({ x: (1 - part) ** 2 * p.x + 2 * part * (1 - part) * c.x + part ** 2 * q.x, y: (1 - part) ** 2 * p.y + 2 * part * (1 - part) * c.y + part ** 2 * q.y })
+  return { d: `M${p.x} ${p.y} Q${c.x} ${c.y} ${q.x} ${q.y}`, end: q, angle: Math.atan2(q.y - c.y, q.x - c.x) * 180 / Math.PI, spots: [0.5, 0.36, 0.64, 0.24, 0.76].map(on) }
+}
+// Where the labels of the arrows stand: each at the first spot along its arrow that
+// covers no node and no label placed before it.
+function placeHops(graph) {
+  const wide = text => [...text].reduce((sum, ch) => sum + (ch.codePointAt(0) > 0x2e7f ? 11.5 : 6.3), 0)
+  const taken = [...graph.nodes, ...graph.idle].map(node => ({ x: node.x, y: node.y - 4, w: GRAPH.node, h: 98 }))
+  const hits = box => taken.some(other => box.x < other.x + other.w && box.x + box.w > other.x && box.y < other.y + other.h && box.y + box.h > other.y)
+  for (const pair of [...graph.pairs].sort((a, b) => a.line.spots.length - b.line.spots.length)) {
+    const size = pair.steps.length <= 3
+      ? { w: Math.min(192, 46 + Math.max(...pair.steps.map(step => wide(step.title)))), h: pair.steps.length * 27 - 3 }
+      : { w: 150, h: 26 * Math.ceil(pair.steps.length / 6) + 6 }
+    const boxAt = spot => ({ x: spot.x - size.w / 2, y: spot.y - size.h / 2, ...size })
+    const spot = pair.line.spots.find(candidate => !hits(boxAt(candidate))) ?? pair.line.spots[0]
+    pair.line.at = spot
+    taken.push(boxAt(spot))
+  }
+}
+function renderGraph() {
+  const layer = $('graph')
+  const note = $('note')
+  if (state.view !== 'assets' || state.boardId === undefined || state.cards.size === 0) { layer.replaceChildren(); note.hidden = true; state.graph = undefined; return }
+  const graph = assetGraph()
+  state.graph = graph
+  const about = step => `${t('Step {n}', { n: state.steps.get(step.id) })} · ${step.time ? clock(step.time) : t('time unknown')} · ${step.title}`
+  const badge = (step, tag) => {
+    const node = el(tag, { class: 'step', text: String(state.steps.get(step.id)) })
+    node.style.setProperty('--kind', phaseInk(step.tactic) ?? 'var(--danger)')
+    return node
+  }
+  const stepButton = (step) => {
+    const node = badge(step, 'button')
+    node.type = 'button'
+    node.title = about(step)
+    node.addEventListener('click', () => showCard(step.id))
+    return node
+  }
+  const mark = (node, id) => { if (id !== undefined) node.dataset.card = String(id); return node }
+  const parts = []
+  for (const node of [...graph.nodes, ...graph.idle]) {
+    const face = [el('span', { class: 'glyph', 'data-type': node.entity ? node.type : undefined }, icon(node.type, 48)), el('span', { class: 'node-name', text: node.name })]
+    const main = node.entity
+      ? el('button', { type: 'button', class: 'node-main', title: node.name, onclick: () => showCard(node.entity.id) }, face)
+      : el('div', { class: 'node-main', title: node.name }, face)
+    const box = mark(el('div', { class: 'node' }, main, node.acts.length > 0 ? el('div', { class: 'node-acts' }, node.acts.map(step => mark(stepButton(step), step.id))) : null), node.entity?.id)
+    box.style.left = `${node.x}px`
+    box.style.top = `${node.y}px`
+    parts.push(box)
+  }
+  for (const pair of graph.pairs) pair.line = hopLine(pair)
+  placeHops(graph)
+  for (const pair of graph.pairs) {
+    // A few steps are named one under the other; more than that keep their numbers only.
+    const chips = pair.steps.length <= 3
+      ? pair.steps.map(step => mark(el('button', { type: 'button', class: 'hop-chip', title: about(step), onclick: () => showCard(step.id) }, badge(step, 'span'), el('span', { class: 'hop-text', text: step.title })), step.id))
+      : [el('div', { class: 'hop-pack' }, pair.steps.map(step => mark(stepButton(step), step.id)))]
+    const hop = el('div', { class: 'hop' }, chips)
+    hop.style.left = `${pair.line.at.x}px`
+    hop.style.top = `${pair.line.at.y}px`
+    parts.push(hop)
+  }
+  if (graph.idle.length > 0) {
+    const cap = el('p', { class: 'graph-cap', text: t('Not on the attack path yet') })
+    cap.style.left = `${GRAPH.x0}px`
+    cap.style.top = `${graph.restTop - 30}px`
+    parts.push(cap)
+  }
+  layer.replaceChildren(...parts)
+  note.textContent = graph.pairs.length === 0 && graph.nodes.length === 0
+    ? t('No step names a source and a target yet. This view draws the attack path from them.')
+    : graph.loose > 0 ? t('{n} steps name no source or target and are not drawn here', { n: graph.loose }) : ''
+  note.hidden = note.textContent === ''
+}
+function drawHops() {
+  stringsLayer.replaceChildren(...(state.graph?.pairs ?? []).map((pair) => {
+    // A dashed arrow: nothing on it got through.
+    const tried = pair.steps.every(step => step.outcome === 'failed' || step.outcome === 'attempted')
+    return svg('g', { class: 'string-group', 'data-kind': 'then' },
+      svg('path', { class: `string${tried ? ' is-tried' : ''}`, 'data-kind': 'then', d: pair.line.d }),
+      svg('path', { class: 'string-head', d: 'M-11 -5L0 0L-11 5z', transform: `translate(${pair.line.end.x} ${pair.line.end.y}) rotate(${pair.line.angle})` }))
+  }))
   markFocus()
 }
 
@@ -431,10 +695,14 @@ function renderLanes() {
 
 function markFocus() {
   const open = state.openId
+  if (state.view === 'assets') {
+    world.classList.remove('has-open')
+    for (const node of $('graph').querySelectorAll('[data-card]')) node.classList.toggle('is-open', Number(node.dataset.card) === open)
+    return
+  }
   const near = new Set()
   if (open !== undefined) for (const link of state.links) { if (link.from === open) near.add(link.to); if (link.to === open) near.add(link.from) }
   world.classList.toggle('has-open', open !== undefined && state.cards.has(open))
-  world.classList.toggle('chain-only', state.chainOnly)
   for (const [id, node] of nodes) {
     node.classList.toggle('is-open', id === open)
     node.classList.toggle('is-near', near.has(id))
@@ -450,8 +718,6 @@ function markFocus() {
 
 function applyView() {
   world.style.transform = `translate(${state.tx}px, ${state.ty}px) scale(${state.scale})`
-  wall.style.backgroundPosition = `${state.tx}px ${state.ty}px, ${state.tx}px ${state.ty}px`
-  wall.style.backgroundSize = `${260 * state.scale}px`
   placeAxis()
   $('zoom-fit').textContent = `${Math.round(state.scale * 100)}%`
 }
@@ -468,7 +734,20 @@ function zoomAt(factor, cx = wall.clientWidth / 2, cy = wall.clientHeight / 2) {
 // the start of the chain at a size where the cards can be read; the axis above still
 // names every phase in reach, and `whole` (the zoom button) shows all of it.
 function fit({ whole = false } = {}) {
-  if (state.cards.size === 0) { state.tx = 60; state.ty = AXIS_H + 20; state.scale = 1; applyView(); return }
+  const assets = state.view === 'assets'
+  const head = assets ? 14 : AXIS_H
+  const box = assets ? state.graph?.box : cardsBox()
+  if (!box) { state.tx = 60; state.ty = head + 20; state.scale = 1; applyView(); return }
+  const room = { w: wall.clientWidth - (file.hidden || window.innerWidth <= 900 ? 0 : file.offsetWidth), h: wall.clientHeight - head - (assets ? 20 : 60) }
+  const tall = room.h / (box.maxY - box.minY)
+  const all = Math.min(1, room.w / (box.maxX - box.minX), tall)
+  state.scale = clampScale(whole || all >= 0.72 ? all : Math.max(0.72, Math.min(1, tall)))
+  state.tx = Math.max(0, (room.w - (box.maxX - box.minX) * state.scale) / 2) - box.minX * state.scale
+  state.ty = head + (assets ? Math.max(0, (room.h - (box.maxY - box.minY) * state.scale) / 2) : 0) - box.minY * state.scale
+  applyView()
+}
+function cardsBox() {
+  if (state.cards.size === 0) return undefined
   let minX = Infinity; let maxX = -Infinity
   let minY = state.lanes[0]?.top ?? 0; let maxY = state.bottom ?? 0
   for (const [id, pos] of state.pos) {
@@ -477,14 +756,7 @@ function fit({ whole = false } = {}) {
     minX = Math.min(minX, pos.x); maxX = Math.max(maxX, pos.x + widthOf(card.kind))
     minY = Math.min(minY, pos.y - LANE_HEAD); maxY = Math.max(maxY, pos.y + 100)
   }
-  minX -= 110; maxX += 30
-  const room = { w: wall.clientWidth - (file.hidden || window.innerWidth <= 900 ? 0 : file.offsetWidth), h: wall.clientHeight - AXIS_H - 60 }
-  const tall = room.h / (maxY - minY)
-  const all = Math.min(1, room.w / (maxX - minX), tall)
-  state.scale = clampScale(whole || all >= 0.72 ? all : Math.max(0.72, Math.min(1, tall)))
-  state.tx = Math.max(0, (room.w - (maxX - minX) * state.scale) / 2) - minX * state.scale
-  state.ty = AXIS_H - minY * state.scale
-  applyView()
+  return { minX: minX - 110, maxX: maxX + 30, minY, maxY }
 }
 
 function renderBar() {
@@ -501,11 +773,11 @@ function renderBar() {
     chip.style.setProperty('--swatch', SWATCH[kind])
     return chip
   }))
-  for (const id of ['chain', 'tidy', 'report', 'add', 'bots']) $(id).disabled = state.boardId === undefined
-  $('chain').setAttribute('aria-pressed', String(state.chainOnly))
-  $('look').setAttribute('aria-pressed', String(state.look === 'cork'))
+  for (const id of ['tidy', 'report', 'add', 'bots']) $(id).disabled = state.boardId === undefined
+  $('view-timeline').setAttribute('aria-pressed', String(state.view !== 'assets'))
+  $('view-assets').setAttribute('aria-pressed', String(state.view === 'assets'))
   const on = state.members.filter(id => state.team.some(bot => bot.id === id)).length
-  $('bots').textContent = state.boardId === undefined ? t('Bots') : t('Bots · {n}', { n: on })
+  $('bots').textContent = state.boardId === undefined ? t('Case') : t('Case · {n} Bots', { n: on })
 }
 function renderLive() {
   const live = $('live')
@@ -518,11 +790,14 @@ function renderBlank() {
   wall.querySelector('.blank')?.remove()
   if (state.boardId !== undefined && state.cards.size > 0) return
   const noCase = state.boardId === undefined
-  const input = el('input', { type: 'text', maxLength: 80, placeholder: t('Title of the case'), 'aria-label': t('Title of the case') })
+  const input = el('input', { type: 'text', maxLength: 80, required: true, placeholder: t('Title of the case'), 'aria-label': t('Title of the case') })
+  const briefHint = t('What happened or is suspected, which data there is and where, the time range, and what to find out. The Bots on the case read it.')
+  const brief = el('textarea', { maxLength: 1500, rows: 4, placeholder: briefHint, 'aria-label': t('Brief') })
   const blank = el('section', { class: 'blank' },
     el('h2', { text: noCase ? t('No case is open') : t('Nothing is pinned yet') }),
     el('p', { text: noCase ? t('Open a case. The Bots you or a Main Bot put on it pin to its board, and you follow the attack here.') : t('The Bots on the case pin what they find here: leads, the hosts and accounts involved, each step of the attack, and the records that show it. You can pin notes of your own.') }),
-    noCase ? el('form', { onsubmit: (event) => { event.preventDefault(); openBoard(input.value) } }, input, el('button', { type: 'submit', class: 'act act-main', text: t('Open the board') })) : null)
+    noCase ? null : el('p', { class: 'blank-brief', text: state.brief || t('No brief is written yet.') }),
+    noCase ? el('form', { onsubmit: (event) => { event.preventDefault(); openBoard(input.value, brief.value) } }, input, brief, el('button', { type: 'submit', class: 'act act-main', text: t('Open the board') })) : null)
   blank.addEventListener('pointerdown', event => event.stopPropagation())
   wall.append(blank)
 }
@@ -546,13 +821,14 @@ function render() {
   }
   placeCards()
   renderLanes()
+  renderGraph()
   drawStrings()
   renderAxis()
   renderBar()
   renderBlank()
   if (!state.fitted && state.cards.size > 0) { fit(); state.fitted = true }
   if (state.panel === 'card') state.cards.has(state.openId) ? showCard(state.openId, { keepHistory: true }) : closeFile()
-  if (state.panel === 'bots') showBots()
+  if (state.panel === 'bots' && file.querySelector('textarea') !== document.activeElement) showBots()
   state.first = false
 }
 
@@ -579,7 +855,7 @@ async function loadBoards() {
   }
 }
 function resetBoard() {
-  state.rev = undefined; state.cards = new Map(); state.links = []; state.members = []; state.fitted = false; state.first = true
+  state.rev = undefined; state.cards = new Map(); state.links = []; state.members = []; state.brief = ''; state.briefDraft = undefined; state.fitted = false; state.first = true
   state.seen = new Set(); state.seenLinks = new Set(); state.openId = undefined
   for (const node of nodes.values()) node.remove()
   nodes.clear()
@@ -594,6 +870,7 @@ async function refresh({ force = false } = {}) {
   state.cards = new Map(view.cards.map(card => [card.id, card]))
   state.links = view.links
   state.members = view.members ?? []
+  state.brief = view.board.brief ?? ''
   render()
 }
 let polling = false
@@ -608,8 +885,8 @@ async function tick() {
   polling = false
   renderLive()
 }
-async function openBoard(title) {
-  const result = await attempt(() => api('open', { title }))
+async function openBoard(title, brief) {
+  const result = await attempt(() => api('open', { title, brief }))
   if (!result) return
   state.wantNew = false
   await loadBoards()
@@ -711,8 +988,8 @@ function showCard(id, { keepHistory = false } = {}) {
 }
 function openCard(id, { center = false } = {}) {
   showCard(id)
-  if (!center) return
-  const point = pinPoint(id)
+  if (!center || state.view === 'assets') return
+  const point = topOf(id)
   if (!point) return
   const room = wall.clientWidth - (window.innerWidth <= 900 ? 0 : file.offsetWidth)
   state.tx = room / 2 - point.x * state.scale
@@ -744,10 +1021,31 @@ function showBots() {
     })
     return el('li', {}, el('label', {}, box, el('span', { text: bot.name }), bot.main ? el('small', { text: t('Main Bot') }) : null))
   })
+  const brief = el('textarea', { maxLength: 1500, rows: 6, placeholder: t('What happened or is suspected, which data there is and where, the time range, and what to find out. The Bots on the case read it.') })
+  brief.value = state.briefDraft ?? state.brief
+  const save = el('button', { type: 'submit', class: 'act act-main', text: t('Save the brief'), disabled: brief.value === state.brief })
+  brief.addEventListener('input', () => { state.briefDraft = brief.value; save.disabled = brief.value === state.brief; save.textContent = t('Save the brief') })
+  const form = el('form', { class: 'form' }, el('label', {}, t('Brief'), brief), save)
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault()
+    try {
+      errorBox.hidden = true
+      const { board } = await api('update', { board: String(state.boardId), brief: brief.value })
+      state.brief = board.brief
+      state.briefDraft = undefined
+      brief.value = board.brief
+      save.disabled = true
+      save.textContent = t('Saved')
+    } catch (error) {
+      errorBox.textContent = error.message
+      errorBox.hidden = false
+    }
+  })
   const scroll = file.querySelector('.file-body')?.scrollTop ?? 0
-  fileShell(t('Bots on the case'), [
+  fileShell(t('Case brief and Bots'), [
     errorBox,
-    el('p', { class: 'file-text', text: t('The Bots you tick work on this case: they pin what they find to its board. A Main Bot can put Bots on a case too.') }),
+    form,
+    el('p', { class: 'file-text file-gap', text: t('The Bots you tick work on this case and pin what they find to its board. Ticking a Bot does not start it: tell it, or a Main Bot, what its part is.') }),
     el('ul', { class: 'team' }, rows),
   ])
   file.querySelector('.file-body').scrollTop = scroll
@@ -799,10 +1097,13 @@ async function showReport(ids = true) {
 // Moving: the wall under the pointer, or one card.
 const pointers = new Map()
 let pinch
+// Where a press on the empty wall began, while it has not turned into a drag.
+let tap
 wall.addEventListener('pointerdown', (event) => {
-  if (event.button !== 0 || event.target.closest('.card, .blank, .legend')) return
+  if (event.button !== 0 || event.target.closest('.card, .blank, .legend, .node-main, .node-acts, .hop')) return
   wall.setPointerCapture(event.pointerId)
   pointers.set(event.pointerId, { x: event.clientX, y: event.clientY })
+  tap = pointers.size === 1 ? { x: event.clientX, y: event.clientY } : undefined
   wall.classList.add('is-panning')
   if (pointers.size === 2) {
     const [a, b] = [...pointers.values()]
@@ -814,6 +1115,7 @@ wall.addEventListener('pointermove', (event) => {
   if (!last) return
   const now = { x: event.clientX, y: event.clientY }
   pointers.set(event.pointerId, now)
+  if (tap && Math.hypot(now.x - tap.x, now.y - tap.y) > 4) tap = undefined
   if (pointers.size === 2 && pinch) {
     const [a, b] = [...pointers.values()]
     const dist = Math.hypot(a.x - b.x, a.y - b.y)
@@ -826,7 +1128,14 @@ wall.addEventListener('pointermove', (event) => {
   state.ty += now.y - last.y
   applyView()
 })
+// Text the user has typed into the open panel and not yet saved.
+const panelDraft = () => (state.panel === 'bots'
+  ? state.briefDraft !== undefined && state.briefDraft !== state.brief
+  : [...file.querySelectorAll('input[type="text"], textarea')].some(field => field.value.trim() !== ''))
 const endPan = (event) => {
+  // A click on the empty wall puts the panel away, as Escape does; a drag moves the wall.
+  if (event.type === 'pointerup' && tap && pointers.has(event.pointerId) && !file.hidden && !panelDraft()) closeFile()
+  tap = undefined
   pointers.delete(event.pointerId)
   if (pointers.size < 2) pinch = undefined
   if (pointers.size === 0) wall.classList.remove('is-panning')
@@ -910,10 +1219,10 @@ function followTheme() {
   }
   document.documentElement.dataset.theme = host.document.body.hasAttribute('data-ds-dark-theme') ? 'dark' : 'light'
 }
-function setLook(look) {
-  state.look = look === 'cork' ? 'cork' : 'clean'
-  document.documentElement.dataset.look = state.look
-  try { localStorage.setItem('ds-bot-board-look', state.look) } catch { /* private mode keeps no choice */ }
+function setView(view) {
+  state.view = view === 'assets' ? 'assets' : 'timeline'
+  document.documentElement.dataset.view = state.view
+  try { localStorage.setItem('ds-bot-board-view', state.view) } catch { /* private mode keeps no choice */ }
 }
 document.addEventListener('keydown', (event) => {
   if (event.key !== 'Escape') return
@@ -933,8 +1242,9 @@ if (host) {
   $('close').title = t('Close')
   $('close').addEventListener('click', leave)
 }
-try { setLook(localStorage.getItem('ds-bot-board-look')) } catch { setLook('clean') }
-$('look').addEventListener('click', () => { setLook(state.look === 'cork' ? 'clean' : 'cork'); render(); fit() })
+try { setView(localStorage.getItem('ds-bot-board-view')) } catch { setView('timeline') }
+for (const view of ['timeline', 'assets']) $(`view-${view}`).addEventListener('click', () => { if (state.view === view) return; setView(view); render(); fit() })
+$('views').setAttribute('aria-label', t('View'))
 $('bots').addEventListener('click', () => (state.panel === 'bots' ? closeFile() : showBots()))
 $('zoom-in').append(icon('plus'))
 $('zoom-out').append(icon('minus'))
@@ -942,7 +1252,6 @@ for (const [id, label] of [['zoom-in', 'Zoom in'], ['zoom-out', 'Zoom out'], ['z
 $('zoom-in').addEventListener('click', () => zoomAt(1.2))
 $('zoom-out').addEventListener('click', () => zoomAt(1 / 1.2))
 $('zoom-fit').addEventListener('click', () => fit({ whole: true }))
-$('chain').addEventListener('click', () => { state.chainOnly = !state.chainOnly; renderBar(); markFocus() })
 $('report').addEventListener('click', () => showReport(true))
 $('add').addEventListener('click', showNoteForm)
 $('tidy').addEventListener('click', async () => {

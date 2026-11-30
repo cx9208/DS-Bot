@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-look="clean">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -17,13 +17,15 @@
     <select id="boards"></select>
   </label>
   <button type="button" class="btn btn-quiet" id="bots"></button>
+  <div class="seg" id="views" role="group">
+    <button type="button" class="seg-btn" id="view-timeline" aria-pressed="true" data-t="Timeline">Timeline</button>
+    <button type="button" class="seg-btn" id="view-assets" aria-pressed="false" data-t="Assets">Assets</button>
+  </div>
   <p class="bar-counts" id="counts" aria-live="polite"></p>
   <span class="bar-space"></span>
   <p class="bar-live" id="live" role="status"></p>
-  <button type="button" class="btn" id="chain" aria-pressed="false" data-t="Chain only">Chain only</button>
   <button type="button" class="btn" id="tidy" data-t="Tidy up">Tidy up</button>
   <button type="button" class="btn" id="report" data-t="Report">Report</button>
-  <button type="button" class="btn" id="look" aria-pressed="false" data-t="Cork wall">Cork wall</button>
   <button type="button" class="btn btn-main" id="add" data-t="Pin a note">Pin a note</button>
   <div class="bar-zoom" role="group">
     <button type="button" class="btn btn-icon" id="zoom-out"></button>
@@ -37,11 +39,12 @@
     <div class="lanes" id="lanes"></div>
     <svg class="strings" id="strings" aria-hidden="true"></svg>
     <div class="cards" id="cards"></div>
+    <div class="graph" id="graph"></div>
   </div>
-  <div class="lamp" aria-hidden="true"></div>
   <div class="axis" id="axis" aria-hidden="true"></div>
   <div class="lane-names" id="lane-names" aria-hidden="true"></div>
   <div class="legend" id="filters" role="group"></div>
+  <p class="wall-note" id="note" hidden></p>
   <p class="wall-error" id="error" role="alert" hidden></p>
 </main>
 <aside class="file" id="file" hidden></aside>

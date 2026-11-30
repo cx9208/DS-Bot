@@ -3,6 +3,7 @@
 import { isMissingSessionError, openSessions, ownChatSessions, retiredTaskSessionIds } from './threads.js'
 import { randomUUID } from 'node:crypto'
 import { mkdir } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
 import { agentAvatar } from '../client/agent-routes.js'
 import { cleanAvatarImage } from './avatar.js'
 import { ROOM_MAX_MEMBERS, ROOM_MODES, ROOM_NAME_MAX, ROOM_NOTICE_MAX, ROOM_TODO_MAX, ROOM_TODO_TEXT_MAX, SECTION_COLORS, SECTION_NAME_MAX } from './constants.js'
@@ -440,6 +441,35 @@ export function install(rt) {
     return holdName('bot', cleanName, () => buildBot(cleanName, options))
   }
 
+  // A folder of the Bot's own inside the team workspace. A writable task holds its folder
+  // until it ends (coordination-db.js), so Bots that share one folder work one at a time;
+  // with a folder each they run side by side, and the team workspace is the shared place
+  // they read and copy from. `ownFolders: false` keeps every Bot in the team workspace.
+  async function ownFolder(name) {
+    if (rt.config.ownFolders === false) return undefined
+    try {
+      // No team workspace yet means no Main Bot yet either: the first Bot is made in it.
+      const team = rt.teamFolder()
+      if (team === undefined) return undefined
+      const base = name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '-').replace(/^\.+/, '').trim() || 'bot'
+      const taken = new Set(Object.values(state.bots).map(bot => bot?.workDir).filter(Boolean))
+      for (let count = 1; count <= 50; count += 1) {
+        const path = join(team, 'bots', count === 1 ? base : `${base}-${count}`)
+        await mkdir(path, { recursive: true })
+        const real = await rt.real(path)
+        if (!taken.has(real)) return real
+      }
+    } catch (error) {
+      rt.warn('ds-bot: no folder of its own for %s, it works in the team workspace: %s', name, error?.message ?? error)
+    }
+    return undefined
+  }
+
+  async function isOwnFolder(path) {
+    const team = rt.teamFolder()
+    return team !== undefined && dirname(path) === join(await rt.real(team), 'bots')
+  }
+
   async function buildBot(cleanName, { role = '', instructions = '', color, brief = '', createdBy, main = false, avatar, model, effort, workDir, agentPreset, extraDirs, copyOf, pickModel = false, section, sectionId, toolPolicy, securityAnalysis }) {
     // A chosen preset is checked before the Session is made, so an unknown or broken
     // one leaves no half-made Bot behind.
@@ -455,7 +485,8 @@ export function install(rt) {
     const effortId = modelRef === undefined ? undefined
       : effort === null || effort === '' ? undefined
       : (await rt.resolveEffort(modelRef, effort)) ?? await rt.defaultEffort(modelRef)
-    const dir = workDir === undefined || workDir === null ? undefined : await rt.cleanWorkDir(workDir)
+    // Without a folder named, a Bot that is not a Main Bot works in one of its own; null asks for the team workspace.
+    const dir = workDir === null ? undefined : workDir === undefined || String(workDir).trim() === '' ? (main ? undefined : await ownFolder(cleanName)) : await rt.cleanWorkDir(workDir)
     const clash = dir === undefined ? undefined : await rt.privateClash(dir)
     if (clash) throw new Error(`${dir} is in or around the folder of ${clash.name}, a private Bot, so ${cleanName} cannot work there`)
     const extras = extraDirs === undefined ? [] : await rt.cleanExtraDirs(extraDirs)
@@ -635,7 +666,8 @@ export function install(rt) {
     const served = (await rt.catalog()).some(entry => entry.ref === bot.model)
     const model = served ? bot.model : undefined
     // A folder that went away since leaves the copy in the team workspace.
-    const workDir = bot.workDir !== undefined && await rt.isFolder(bot.workDir) ? bot.workDir : undefined
+    // A copy gets a folder of its own where the original has one of its own.
+    const workDir = bot.workDir !== undefined && !(await isOwnFolder(bot.workDir)) && await rt.isFolder(bot.workDir) ? bot.workDir : undefined
     const extraDirs = (await Promise.all((bot.extraDirs ?? []).map(async dir => (await rt.isFolder(dir) ? dir : undefined)))).filter(Boolean)
     let avatar
     try {
@@ -668,7 +700,7 @@ export function install(rt) {
     })
   }
 
-  async function updateBot(id, patch, actorId, fromSessionId) {
+  async function updateBot(id, patch, actorId, fromSessionId, { quiet = false } = {}) {
     const bot = liveBot(id)
     if (bot === undefined) throw new Error('Unknown Bot')
     if (patch.permission !== undefined && actorId !== undefined) throw new Error('Only the user can change approval and sandbox settings')
@@ -844,7 +876,8 @@ export function install(rt) {
     // reply. The same edit made from a group Session reaches no own-chat turn, so
     // the notice still goes out.
     const selfEditInChat = actorId === bot.id && fromSessionId === rt.chatOf(bot.id)
-    if (notes.length > 0 && bot.kickoff === undefined && !selfEditInChat) {
+    // A quiet change starts no turn: the Bot reads it in its instructions when work next reaches it.
+    if (notes.length > 0 && bot.kickoff === undefined && !selfEditInChat && !quiet) {
       void rt.deliver({ toId: bot.id, text: notes.join('\n'), role: 'update' })
         .catch(error => rt.warn('ds-bot: profile update for %s not delivered: %s', bot.name, error?.message ?? error))
     }

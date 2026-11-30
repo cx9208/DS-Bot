@@ -50,7 +50,7 @@ const MODE_PARAM = {
   enum: ROOM_MODES,
   description: '"everyone": every member answers a plain message in turn, admin first. "admin" (the default): a plain message goes to the admin, who calls others with @Name. @mentions always choose who answers.',
 }
-const WORK_DIR_PARAM = { type: 'string', description: 'Full path of the folder to work in, where commands and file tools start. Only when the user asks for it' }
+const WORK_DIR_PARAM = { type: 'string', description: 'Full path of the folder to work in, where commands and file tools start. Only when the user asks for it; else a new Bot gets its own folder in the team workspace' }
 const EXTRA_DIRS_PARAM = { type: 'array', items: { type: 'string' }, description: 'Full paths of more folders to work in besides the working folder, such as other projects; the file tools change files there without asking again. Replaces the list; an empty list removes them. Only when the user asks for it' }
 const TOOL_MODE_PARAM = { type: 'string', description: 'Limit the tools of a Bot that is not a Main Bot: "only" leaves it the tools in tool_list plus the few every Bot keeps to answer and ask, "except" takes the tools in tool_list away, "all" lifts the limit. The limit also holds in its groups, background tasks and subagents.' }
 const TOOL_LIST_PARAM = { type: 'array', items: { type: 'string' }, description: `The tools tool_mode refers to: exact names (read, bash), names ending in * (mcp__hunt__*, board_*), or groups: ${Object.keys(TOOL_GROUPS).map(key => `@${key}`).join(', ')}.` }
@@ -364,7 +364,7 @@ export function install(rt) {
   }
 
   // Dispatches a delegated work request in a single atomic SQLite transaction + `rt.kickScheduler()`.
-  async function dispatchDelegation({ sender, target, text, fromSessionId, fromPart, parentWorkId, imOrigin, follows, toUser = false, when = 'now', request }) {
+  async function dispatchDelegation({ sender, target, text, fromSessionId, fromPart, parentWorkId, imOrigin, follows, toUser = false, when = 'now', queueName = '', request }) {
     const status = rt.statusOf(target.id)
     const long = await rt.attachLong(text, `Work from ${sender.name}.txt`)
     if (long === undefined) {
@@ -466,7 +466,7 @@ export function install(rt) {
               exchangeId,
             },
           },
-          meta: { ...(fromPart ? { fromPart } : {}), when },
+          meta: { ...(fromPart ? { fromPart } : {}), when, ...(queueName ? { queue: queueName } : {}) },
         })
       } catch (error) {
         if (error?.code === 'coordination/wait_cycle') {
@@ -542,7 +542,17 @@ export function install(rt) {
       const label = created.workRef ? ` work #${created.workRef}` : ''
       const parentResolved = parentWorkId ? rt.resolveWork?.(parentWorkId) : undefined
       const asker = parentResolved !== undefined && rt.ownsWork?.(sender.id, parentWorkId) ? rt.botOf(parentResolved.work.from)?.name : undefined
-      const sent = spawnedTask !== undefined
+      // A writable task holds its folder until it ends, so this one may still be waiting.
+      const queuedNow = rt.coordDb?.getWork?.(created.workId)
+      const holder = spawnedTask === undefined && when !== 'queue' && queuedNow?.status === 'queued' && queuedNow.workspaceDir
+        ? rt.coordDb.listWorks?.({ kind: 'task', status: 'running' })?.find(work => work.workId !== created.workId && work.workspaceMode === 'write' && work.workspaceDir === queuedNow.workspaceDir)
+        : undefined
+      const ahead = queueName && queuedNow?.status === 'queued' ? (rt.coordDb.aheadInQueue?.(queueName, created.workId) ?? []).map(id => rt.coordDb.getWork(id)).filter(Boolean) : []
+      const sent = ahead.length > 0
+        ? `Queued${label} for ${target.name} in the queue "${queueName}", behind ${ahead.slice(0, 6).map(work => `${work.workRef ? `#${work.workRef}` : 'a work'} (${rt.botOf(work.botId)?.name ?? 'a Bot'}, ${work.status})`).join(', ')}${ahead.length > 6 ? ` and ${ahead.length - 6} more` : ''}. It starts by itself when ${ahead.length === 1 ? 'that one has' : 'they have'} ended, and its result returns automatically; do not send it again.`
+        : holder !== undefined
+        ? `Queued${label} for ${target.name}, not started: ${rt.botOf(holder.botId)?.name ?? 'another Bot'}${holder.workRef ? `'s work #${holder.workRef}` : ''} is changing files in the same folder (${queuedNow.workspaceDir}), and tasks that write in one folder run one at a time. It starts by itself when that ends and its result returns automatically; do not send it again. Bots that each work in a folder of their own run side by side.`
+        : spawnedTask !== undefined
         ? `Delegated${label} to ${target.name} (started in a background task while its foreground chat is busy). Its result returns automatically and closes${label || ' the work'} when done; do not wait or poll.`
         : when === 'queue'
           ? `Queued${label} for ${target.name}: it will run and return the result once done. Do not wait or poll.`
@@ -641,6 +651,10 @@ export function install(rt) {
         enum: ['now', 'queue'],
         description: '"now" (default): starts promptly as an independent work. "queue": schedules at background priority. With deliver_to "user" the request goes to the target\'s foreground chat.',
       },
+      queue_name: {
+        type: 'string',
+        description: 'Leave out: works for different Bots run side by side. A name of your choosing: works sent with the same name run one at a time, in the order sent, whichever Bots they go to.',
+      },
       request_id: {
         type: 'string',
         description: `Your own name for this request, up to ${NAME_MAX} characters, so a repeat with the same goal is not sent twice. A request_id names one request: with other content it is refused.`,
@@ -666,6 +680,10 @@ export function install(rt) {
       const room = rt.roomOf(rt.groupOwners.get(exec.agent?.id)?.roomId)
       const deliverTo = args.deliver_to === 'user' || args.reply_to === 'user' ? 'user' : 'me'
       const when = args.when === 'queue' ? 'queue' : 'now'
+      const queueName = typeof args.queue_name === 'string' ? args.queue_name.trim().replace(/\s+/g, ' ').toLowerCase() : ''
+      if (queueName.length > NAME_MAX) return `The queue_name is ${queueName.length} characters long; a queue name is at most ${NAME_MAX}.`
+      if (queueName !== '' && deliverTo === 'user') return 'Not sent: a queue_name orders works whose results return to you. With deliver_to "user" the Bot answers in its own chat; leave the queue_name out.'
+      if (queueName !== '' && room !== undefined) return 'Not sent: a queue_name works for work you delegate from your own chat, not in a group chat. Leave it out here.'
       const trigger = rt.live.get(exec.agent?.id)?.info
       const resultRef = trigger?.resultRef ?? (trigger?.role === 'reply' ? trigger.workRef ?? rt.workRefOf?.(trigger.replyTo) ?? trigger.replyTo : undefined)
       const followUp = String(args.follow_up_to ?? '').trim().replace(/^#/, '').toUpperCase()
@@ -678,6 +696,7 @@ export function install(rt) {
           goal: rawGoal.replace(/\r\n?/g, '\n').trim(),
           deliver_to: deliverTo,
           when,
+          ...(queueName ? { queue: queueName } : {}),
           ...(followUp ? { followUp } : {}),
         },
       })
@@ -749,6 +768,7 @@ export function install(rt) {
           follows: followUp || undefined,
           toUser,
           when,
+          queueName,
           request,
         })
       }
@@ -1094,7 +1114,7 @@ export function install(rt) {
         // Checked before the Bot exists, so a list that does not pass creates nothing.
         const toolPolicy = args.tool_mode === undefined ? undefined : rt.cleanToolPolicy({ mode: args.tool_mode, tools: args.tool_list })
         const bot = await rt.createBot({ name: args.name, role: args.role, instructions: args.instructions, brief: args.brief, avatar: avatar === undefined ? undefined : { image: avatar }, model, workDir, effort: args.effort, section: args.section, createdBy: creator?.id, toolPolicy: toolPolicy ?? undefined, securityAnalysis: args.security_analysis === true })
-        return `Created ${bot.name}${workDir ? `, working in ${workDir}` : ''}${toolPolicy ? `, with ${describeToolPolicy(toolPolicy)}` : ''}${args.security_analysis === true ? ', as a security analysis Bot' : ''}. It is greeting the user now.`
+        return `Created ${bot.name}${bot.workDir ? `, working in ${bot.workDir}` : ''}${toolPolicy ? `, with ${describeToolPolicy(toolPolicy)}` : ''}${args.security_analysis === true ? ', as a security analysis Bot' : ''}. It is greeting the user now.`
       } catch (error) {
         return `Could not create the Bot: ${error.message}`
       }

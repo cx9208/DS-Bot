@@ -92,6 +92,7 @@ Options go in the profile's `cordis.patch.yml`, under the `bot` entry. All of th
     github: false                   # hide the GitHub connector; default shown in Connectors
     offline: false                  # true: no update check, telemetry or registry request, and no web, browser, Feishu or mail tools; also DS_BOT_OFFLINE=1
     toolAudit: false                # true: record every Bot tool call in <home>/logs/tool-calls.jsonl; on by itself when offline
+    ownFolders: true                # false: a new Bot works in the team workspace instead of a folder of its own inside it; Bots that share a folder run their writable tasks one at a time
 ```
 
 **Updates**: when a window opens, DS Bot asks where it was installed from for a newer release: the npm registry (the one the DSH plugin manager installs from, then its fallbacks), or the latest GitHub release for a `github:…#vX.Y.Z` install. A newer version shows a cloud button at the top right of the sidebar; **Update** reinstalls DS Bot through the DSH plugin manager, and the new version runs from the next DSH start. A linked or local checkout is never offered an update. Settings → About DS Bot shows the same state, with **Check for updates** to ask again at once.

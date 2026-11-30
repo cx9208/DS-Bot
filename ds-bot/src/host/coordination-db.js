@@ -757,6 +757,16 @@ export function openCoordinationDb({
     listReadyBot: db.prepare('SELECT * FROM ready WHERE bot_id = ? ORDER BY priority_rank ASC, enqueued_at ASC, work_id ASC LIMIT ?'),
     listReadyAllUnbounded: db.prepare('SELECT * FROM ready ORDER BY priority_rank ASC, enqueued_at ASC, work_id ASC'),
     listReadyBotUnbounded: db.prepare('SELECT * FROM ready WHERE bot_id = ? ORDER BY priority_rank ASC, enqueued_at ASC, work_id ASC'),
+    // A work sent into a named queue (meta.queue) waits for every work put into that
+    // queue before it, whichever Bot each goes to, until they have ended.
+    aheadInQueue: db.prepare(`
+      SELECT work_id FROM works
+      WHERE kind <> 'foreground'
+        AND status NOT IN ('done', 'failed', 'stopped')
+        AND json_valid(meta_json) AND json_extract(meta_json, '$.queue') = ?
+        AND rowid < (SELECT rowid FROM works WHERE work_id = ?)
+      ORDER BY rowid
+    `),
     hasWorkspaceWriteConflict: db.prepare(`
       SELECT work_id FROM works
       WHERE status = 'running'
@@ -1616,6 +1626,9 @@ export function openCoordinationDb({
           const conflict = stmt.hasWorkspaceWriteConflict.get(work.workspace_dir, work.work_id)
           if (conflict) continue
         }
+
+        const queue = fromJson(work.meta_json)?.queue
+        if (typeof queue === 'string' && queue !== '' && stmt.aheadInQueue.get(queue, work.work_id)) continue
 
         const ts = now()
         const claimToken = `clm_${idGenerator()}`
@@ -3392,6 +3405,7 @@ export function openCoordinationDb({
     detectWaitCycle,
     peekReady,
     claimReady,
+    aheadInQueue: (queue, workId) => stmt.aheadInQueue.all(String(queue), String(workId)).map(row => row.work_id),
     beginDeliveryAttempt,
     markDelivered,
     ackInbox,

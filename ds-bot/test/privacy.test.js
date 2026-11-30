@@ -1428,4 +1428,19 @@ test('a Main Bot or the user makes a Bot a security analysis Bot, and no Bot set
   assert.equal((await call('update-bot', { id: 'b', toolPolicy: { mode: 'all' } })).ok, true)
   assert.equal(state().bots.b.toolPolicy, undefined)
   assert.equal(await refuse({ name: 'bash', arguments: {}, agent: agentOf('b') }, async () => 'ran'), 'ran')
+
+  // Putting a Bot on a case makes it a security analysis Bot without starting a turn:
+  // the case and its brief are in its instructions when work reaches it.
+  const sent = []
+  rt.deliver = async (args) => { sent.push(args) }
+  assert.equal((await call('update-bot', { id: 'b', securityAnalysis: false })).ok, true)
+  assert.deepEqual(sent.splice(0).map(args => [args.toId, args.role]), [['b', 'update']])
+  assert.equal((await call('update-bot', { id: 'a', securityAnalysis: true })).ok, true)
+  sent.length = 0
+  assert.match(await tool('board_open', { title: 'Mail gateway', brief: 'Odd senders since 12-06.\nLogs are in /data/mail.', bots: ['Writer'] }, 'a'), /Writer is on the case\. On the case now: Writer\. Nobody was started: hand each Bot its part with delegate_work/)
+  assert.equal(state().bots.b.securityAnalysis, true)
+  assert.deepEqual(sent, [])
+  const onCase = ctx.sections.get('bot-identity').text({ agent: { id: 'b' } })
+  assert.match(onCase, /## Your cases\n- "Mail gateway" \(case 1\)\. Brief: Odd senders since 12-06\. Logs are in \/data\/mail\.\nBeing on a case is not a task by itself/)
+  assert.equal(ctx.sections.get('bot-identity').text({ agent: { id: 'a' } }).includes('## Your cases'), false)
 })

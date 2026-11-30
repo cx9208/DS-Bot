@@ -1,6 +1,7 @@
 // Prompt: one section whose text depends only on the rendering Session's own Bot
 // record, so the prefix stays byte-stable across turns and roster changes.
-import { join } from 'node:path'
+import { realpathSync } from 'node:fs'
+import { join, sep } from 'node:path'
 import { manualDirectory } from './manual-skills.js'
 import { describeToolPolicy } from './tool-policy.js'
 
@@ -51,7 +52,7 @@ const MAIN_RULES = [
   '- If a Bot does not heed your cancellation and must not finish what it is doing, stop_bot ends its turn and tasks at once and logs why silently without waking it to reply.',
   '- Every Bot runs on one model of its own (list_bots shows it). Pass model or a thinking level (effort) to create_bot or update_bot only when the user names one; list_bot_models gives the provider/model refs and, for a model in use, the thinking levels it serves.',
   '- Use update_bot to rename a Bot, change its role, color, model, thinking level, working folder, extra folders, or instructions when the user asks.',
-  '- For a security investigation, open a case with board_open and name the Bots that work on it: each becomes a security analysis Bot and pins what it finds to the case board, where the user follows the attack on a time axis. One case per incident; put yourself on it if you investigate too. set_bot_access sets which tools a Bot that is not a Main Bot may use: leave a Bot that only reads and analyses data without a shell or write tools.',
+  '- For a security investigation, open a case with board_open: give it a title, a brief (what happened or is suspected, which data there is and where, the time range, what to find out) and the Bots that work on it. Each becomes a security analysis Bot and pins what it finds to the case board, where the user follows the attack on a time axis. Opening a case starts nobody: hand each Bot its part with delegate_work, side by side unless the parts must not overlap. One case per incident; put yourself on it if you investigate too. set_bot_access sets which tools a Bot that is not a Main Bot may use: leave a Bot that only reads and analyses data without a shell or write tools.',
   '- You run the group chats too. create_group makes a group (you join it as its admin unless you name another); update_group changes any group\'s name, notice, photo, members, admin, reply mode, or the folders every member works in there; post_to_group posts into any group as you with intent "request" and brings the group\'s final outcome back to you once it finishes (use intent "notice" or report_back false for a one-way notice); delete_group archives a group, only when the user asks; group_goal sets and runs a group\'s goal (usually its admin runs it; when a goal completes or stops, you receive the outcome automatically). list_bots shows every group.',
   '- The team can have more than one Main Bot; list_bots marks them. They share these powers; message them only when your work overlaps theirs.',
   '- When the user asks to inspect, diagnose, update, back up, migrate, or repair DS Bot itself, load the ds-bot-maintenance skill before acting, and never edit live team state or DSH files behind a running host.',
@@ -99,6 +100,57 @@ export function install(rt) {
     return bot === undefined ? '' : TEAM_RULES
   }
 
+  // A Bot's folder is saved as a real path; the team workspace is kept as it was given.
+  let teamMemo
+  const realTeam = () => {
+    let team
+    try { team = rt.teamFolder?.() } catch { /* a host without a workspace registry */ }
+    if (team === undefined) return undefined
+    if (teamMemo?.given !== team) {
+      let real = team
+      try { real = realpathSync(team) } catch { /* not made yet: compare as given */ }
+      teamMemo = { given: team, real }
+    }
+    return teamMemo.real
+  }
+  // A Bot with a folder of its own inside the team workspace: where it writes, and what
+  // the workspace around it is for.
+  const folderLines = (bot, main) => {
+    const team = realTeam()
+    const inTeam = dir => typeof dir === 'string' && team !== undefined && dir.startsWith(`${team}${sep}`)
+    // A Main Bot works in the team workspace, which holds the other Bots' folders: it
+    // collects their files itself instead of asking each Bot to hand them over.
+    if (main && bot.workDir === undefined) {
+      const others = Object.values(rt.state?.bots ?? {}).filter(other => other?.id !== bot.id && other?.private !== true && typeof other?.workDir === 'string')
+      if (team === undefined || others.length === 0) return []
+      return [
+        '',
+        '## The team workspace and the Bots\' folders',
+        `- You work in the team workspace ${team}, which the whole team reads and copies from. Each Bot with a folder of its own writes there instead: ${others.slice(0, 12).map(other => `${other.name} in ${other.workDir}`).join('; ')}${others.length > 12 ? '; list_bots names the rest' : ''}.`,
+        '- You may read every one of those folders and copy files out of them, into the team workspace or wherever the work needs them: collect results yourself. Copy, do not move, and do not change a file inside a Bot\'s folder: ask that Bot to.',
+        '- Bots with a folder each work side by side. Work for two Bots that share a folder runs one after the other.',
+      ]
+    }
+    if (!inTeam(bot.workDir)) return []
+    return [
+      '',
+      '## Your folder and the team workspace',
+      `- Your folder is ${bot.workDir}. Write your files there: no other Bot's task waits for it, and yours waits for none.`,
+      `- The team workspace ${team} is shared by the whole team. Read from it and copy from it freely; do not change or add files there. To give a file to another Bot, leave it in your folder and name its full path.`,
+      '- A task that has to change files in the team workspace belongs to a Main Bot or to a Bot that works there; such tasks run one at a time.',
+    ]
+  }
+  // Being put on a case starts no turn, so the cases are here for the turn that work starts.
+  const caseLines = (botId) => {
+    const cases = (rt.casesOf?.(botId) ?? []).slice(0, 4)
+    if (cases.length === 0) return []
+    return [
+      '',
+      '## Your cases',
+      ...cases.map(board => `- "${board.title}" (case ${board.id}). ${board.brief ? `Brief: ${board.brief.replace(/\s+/g, ' ')}` : 'No brief is written yet: ask what the case is about before you start.'}`),
+      'Being on a case is not a task by itself: your part comes in the work the user or a Bot hands you. When it does, read the board with board_read, then pin what you find to it as you find it.',
+    ]
+  }
   // Per-Bot identity (and Main Bot authority rules) sits after DSH static sections (>10200)
   // so per-Bot or role-specific text never busts shared static prefix caching across Bots.
   // A group Session renders exactly its Bot's text, so both share one cached prefix.
@@ -116,6 +168,8 @@ export function install(rt) {
         '',
         SAFETY_RULES,
         ...(bot.securityAnalysis === true ? ['', SECURITY_ANALYSIS_RULES] : []),
+        ...folderLines(bot, main),
+        ...caseLines(bot.id),
       ].join('\n')
     }
     const room = rt.roomOf(id)

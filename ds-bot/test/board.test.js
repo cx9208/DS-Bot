@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { install } from '../src/host/board/index.js'
-import { boardReport, boardText } from '../src/host/board/report.js'
-import { cardProblem, openBoardStore } from '../src/host/board/store.js'
+import { boardReport, boardText, routesOf } from '../src/host/board/report.js'
+import { ENTITY_TYPES, cardProblem, openBoardStore } from '../src/host/board/store.js'
 import { fakeContext } from './fake-ctx.js'
 
 test('a card that claims something must name its evidence', () => {
@@ -104,7 +104,7 @@ function start() {
     ctx, home: '/nowhere', config: { boardFile: ':memory:' }, teamTools: [], state: { bots: Object.fromEntries(bots) },
     load: async () => {}, selfOf: id => (bots.has(id) ? id : undefined), botOf: id => bots.get(id),
     isMain: id => id === 'chief', findBot: name => [...bots.values()].find(bot => bot.name.toLowerCase() === String(name).toLowerCase()),
-    updateBot: async (id, patch, actor) => { Object.assign(bots.get(id), patch); told.push(`${actor ?? 'user'} set ${id} ${JSON.stringify(patch)}`) },
+    updateBot: async (id, patch, actor, session, { quiet = false } = {}) => { Object.assign(bots.get(id), patch); told.push(`${actor ?? 'user'} set ${id} ${JSON.stringify(patch)}${quiet ? ' quietly' : ''}`) },
     deliver: async ({ toId, text }) => { told.push(`${toId}: ${text}`) },
     toolOffered: name => name !== 'never',
   }
@@ -113,9 +113,32 @@ function start() {
   return { ctx, rt, tool, told, bots }
 }
 
+test('the report names the routes of a chain that has two ways in, a fork and a join', () => {
+  const at = minute => `2026-12-06T09:${String(minute).padStart(2, '0')}:00Z`
+  const card = (id, minute) => ({ id, ref: `C${id}`, kind: 'event', status: 'open', title: `Step ${id}`, time: at(minute) })
+  // Phishing 1 → 3 → 4 → 6 → 10, a web attack 2 → 5 that joins at 6, and 4 also
+  // leads on to 7 → 8 and jumps to 9, which leads no further. Nobody tied 11.
+  const cards = Array.from({ length: 11 }, (_, index) => card(index + 1, index + 1))
+  const then = (from, to) => ({ from, to, kind: 'then' })
+  const links = [then(1, 3), then(3, 4), then(2, 5), then(4, 6), then(5, 6), then(6, 10), then(4, 7), then(7, 8), then(4, 9), { from: 11, to: 1, kind: 'related' }]
+  const { route, starts, meets } = routesOf(cards, links)
+  assert.deepEqual(cards.map(step => route.get(step.id)), [0, 1, 0, 0, 1, 0, 2, 2, 0, 0, undefined])
+  assert.deepEqual(starts, [{ step: 1, off: undefined }, { step: 2, off: undefined }, { step: 7, off: 4 }])
+  assert.deepEqual(meets, [{ step: 6, routes: [0, 1] }])
+  const report = boardReport({ board: { id: 1, title: 'Two ways in' }, cards, links })
+  assert.match(report, /The steps form 3 routes\. Route A starts at step 1\. Route B starts at step 2\. Route C branches off step 4 at step 7\. Routes A and B meet at step 6\./)
+  assert.match(report, /\| # \| Route \| Time \|[^\n]*\n\|(---\|){11}\n\| 1 \| A \|/)
+  assert.match(report, /\| 8 \| C \|[^\n]*\n\| 9 \| A \|[^\n]*\n\| 10 \| A \|[^\n]*\n\| 11 \|  \|/)
+  // One route, or steps nobody tied: the report stays as it was.
+  assert.doesNotMatch(boardReport({ board: { id: 1, title: 'One way in' }, cards, links: [then(1, 2), then(2, 3)] }), /Route/)
+})
+
 test('the board tools go to security analysis Bots and to a list that names them', (t) => {
   const { ctx, rt } = start()
   t.after(() => ctx.dispose())
+  // An entity's type is chosen from a list that has the attacker and the usual assets.
+  const types = JSON.stringify(rt.teamTools.find(def => def.name === 'board_pin'))
+  for (const type of ['attacker', 'host', 'server', 'database', 'network', 'firewall', 'application', 'account', 'malware']) assert.ok(ENTITY_TYPES.includes(type) && types.includes(type), type)
   assert.equal(rt.toolOffered('board_pin', 'chief'), true)
   assert.equal(rt.toolOffered('board_read', 'hunter'), true)
   assert.equal(rt.toolOffered('board_pin', 'writer'), false)
@@ -131,16 +154,25 @@ test('a Main Bot opens a case and puts Bots on it; a Bot pins only to its own ca
   assert.match(await tool('board_open', {}, 'chief'), /No case is open\. Call board_open with a title and the Bots/)
   assert.match(await tool('board_open', { title: 'Platform 12-06' }, 'hunter'), /Not done: Only a Main Bot or the user opens a case/)
   assert.match(await tool('board_pin', { kind: 'lead', title: 'x' }, 'hunter'), /Not done: You are not on a case yet/)
-  const opened = await tool('board_open', { title: 'Platform 12-06', bots: ['Hunter', 'scout', 'Nobody'] }, 'chief')
+  assert.match(await tool('board_open', { title: 'Platform 12-06', bots: ['Hunter'] }, 'chief'), /Not done: A new case needs a brief: what happened or is suspected/)
+  assert.match(await tool('board_open', {}, 'chief'), /No case is open/)
+  const opened = await tool('board_open', { title: 'Platform 12-06', brief: 'Alerts on the data platform since 12-06 08:00.\nLogs are in /data/logs.', bots: ['Hunter', 'scout', 'Nobody'] }, 'chief')
   assert.match(opened, /Opened the case "Platform 12-06" \(case 1\)/)
-  assert.match(opened, /Hunter is on the case; Scout is on the case; no Bot named Nobody\. On the case now: Hunter, Scout\./)
-  // Being put on a case makes a Bot a security analysis Bot, and tells it which case.
+  assert.match(opened, /Hunter is on the case; Scout is on the case; no Bot named Nobody\. On the case now: Hunter, Scout\. Nobody was started: hand each Bot its part with delegate_work/)
+  // Being put on a case makes a Bot a security analysis Bot and starts no turn: the
+  // case and its brief are in the Bot's instructions for the work that reaches it.
   assert.equal(bots.get('scout').securityAnalysis, true)
   assert.equal(rt.toolOffered('board_pin', 'scout'), true)
-  assert.ok(told.includes('chief set scout {"securityAnalysis":true}'))
-  assert.ok(told.some(line => /^scout: Chief put you on the case "Platform 12-06" \(case 1\)\. Read its board with board_read first/.test(line)))
+  assert.ok(told.includes('chief set scout {"securityAnalysis":true} quietly'))
+  assert.equal(told.some(line => /^(scout|hunter): /.test(line)), false)
+  assert.deepEqual(rt.casesOf('scout').map(board => [board.id, board.title, board.brief]), [[1, 'Platform 12-06', 'Alerts on the data platform since 12-06 08:00.\nLogs are in /data/logs.']])
+  assert.deepEqual(rt.casesOf('writer'), [])
+  assert.match(await tool('board_read', {}, 'scout'), /^Case "Platform 12-06" \(case 1\), worked by Hunter, Scout: 0 cards, 0 strings\.\nBrief: Alerts on the data platform since 12-06 08:00\. Logs are in \/data\/logs\./)
+  // The same title with a new brief changes it; with nothing new it changes nothing.
+  assert.match(await tool('board_open', { title: 'Platform 12-06', brief: 'Alerts since 12-06 08:00; logs in /data/logs. Find the way in.' }, 'chief'), /"Platform 12-06" is open \(case 1\)\. On the case now: Hunter, Scout\.$/)
+  assert.equal(rt.casesOf('hunter')[0].brief, 'Alerts since 12-06 08:00; logs in /data/logs. Find the way in.')
+  assert.match(await tool('board_open', { title: 'Platform 12-06' }, 'hunter'), /is open \(case 1\)\. Brief: Alerts since 12-06 08:00; logs in \/data\/logs\. Find the way in\. You are on it/)
   assert.match(await tool('board_open', {}, 'scout'), /case 1: "Platform 12-06" · Bots: Hunter, Scout · you are on it/)
-  assert.match(await tool('board_open', { title: 'platform 12-06' }, 'scout'), /is open \(case 1\)\. You are on it/)
 
   assert.match(await tool('board_pin', { kind: 'entity', title: 'ws-12', entity_type: 'host' }, 'hunter'), /Pinned C1 \(entity, open\) on "Platform 12-06": ws-12/)
   assert.match(await tool('board_pin', { kind: 'event', title: 'Logon', status: 'confirmed' }, 'hunter'), /Not done: A confirmed card needs evidence/)
@@ -149,7 +181,7 @@ test('a Main Bot opens a case and puts Bots on it; a Bot pins only to its own ca
   assert.match(await tool('board_link', { from: 'C1', to: 'C2', kind: 'same' }, 'chief'), /Tied C1 —same→ C2/)
 
   // A second case: Hunter is not on it, so it reads it but does not pin to it.
-  assert.match(await tool('board_open', { title: 'Mail gateway', bots: ['Scout'] }, 'chief'), /Opened the case "Mail gateway" \(case 2\)/)
+  assert.match(await tool('board_open', { title: 'Mail gateway', brief: 'Odd senders on the mail gateway.', bots: ['Scout'] }, 'chief'), /Opened the case "Mail gateway" \(case 2\)/)
   assert.match(await tool('board_pin', { board: 'Mail gateway', kind: 'lead', title: 'Odd sender' }, 'hunter'), /Not done: Hunter is not on the case "Mail gateway"/)
   assert.match(await tool('board_pin', { board: '2', kind: 'lead', title: 'Odd sender' }, 'scout'), /Pinned C3 \(lead, open\) on "Mail gateway"/)
   assert.match(await tool('board_pin', { card: 'C3', status: 'refuted' }, 'hunter'), /Not done: Hunter is not on the case "Mail gateway"/)
@@ -158,21 +190,23 @@ test('a Main Bot opens a case and puts Bots on it; a Bot pins only to its own ca
   // Without a name, a Bot's calls mean the case it is on.
   assert.match(await tool('board_read', {}, 'hunter'), /Case "Platform 12-06" \(case 1\), worked by Hunter, Scout: 2 cards, 2 strings/)
   assert.match(await tool('board_read', { card: 'C2' }, 'chief'), /C2 · event · open · pinned by Scout[\s\S]*History:/)
-  assert.match(await tool('board_read', { board: '1', report: true }, 'chief'), /^# Platform 12-06[\s\S]*Worked by Hunter, Scout\./)
+  assert.match(await tool('board_read', { board: '1', report: true }, 'chief'), /^# Platform 12-06[\s\S]*Worked by Hunter, Scout\.\n\n## Brief\n\nAlerts since 12-06 08:00; logs in \/data\/logs\. Find the way in\.\n\n## Summary/)
   assert.match(await tool('board_open', { title: 'Mail gateway', remove_bots: ['Scout'] }, 'chief'), /Scout is off the case\. No Bot is on it yet/)
-  assert.ok(told.some(line => /^scout: Chief took you off the case "Mail gateway"/.test(line)))
+  assert.deepEqual(rt.casesOf('scout').map(board => board.id), [1])
   assert.match(await tool('board_pin', { card: 'C3', remove: true, reason: 'done' }, 'chief'), /Took C3 off the board/)
 })
 
 test('the page works on the same cases as the user: view, assign, pin, report', async (t) => {
   const { ctx, rt, tool, told, bots } = start()
   t.after(() => ctx.dispose())
-  const { board } = await rt.boardEndpoint('open', { title: 'Platform 12-06' })
+  const { board } = await rt.boardEndpoint('open', { title: 'Platform 12-06', brief: 'Alerts on the data platform.' })
+  assert.equal(board.brief, 'Alerts on the data platform.')
+  assert.equal((await rt.boardEndpoint('update', { board: String(board.id), brief: 'Alerts on the data platform since 08:00.' })).board.brief, 'Alerts on the data platform since 08:00.')
   const listed = await rt.boardEndpoint('list')
   assert.deepEqual([listed.boards.length, listed.bots.map(bot => `${bot.name}${bot.main ? '*' : ''}`).join(' ')], [1, 'Chief* Hunter Scout Writer'])
   assert.deepEqual((await rt.boardEndpoint('assign', { board: String(board.id), bot: 'writer' })).members, ['writer'])
   assert.equal(bots.get('writer').securityAnalysis, true)
-  assert.ok(told.some(line => /^writer: The user put you on the case "Platform 12-06"/.test(line)))
+  assert.equal(told.some(line => line.startsWith('writer: ')), false)
   assert.match(await tool('board_pin', { kind: 'event', title: 'Logon', time: '2026-12-06T09:00:00Z' }, 'writer'), /Pinned C1/)
   const view = await rt.boardEndpoint('view', {})
   assert.deepEqual([view.cards.length, view.links.length, view.members], [1, 0, ['writer']])

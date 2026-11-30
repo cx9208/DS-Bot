@@ -12,8 +12,12 @@ export const LINK_KINDS = ['then', 'supports', 'contradicts', 'same', 'related']
 export const OUTCOMES = ['attempted', 'succeeded', 'failed', 'unknown']
 export const CONFIDENCES = ['low', 'medium', 'high']
 export const BASES = ['fact', 'inference']
+// What a Bot is asked to choose an entity's type from. The type stays free text, so a
+// Bot can still name what none of these fits; the page then draws a plain mark.
+export const ENTITY_TYPES = ['attacker', 'host', 'server', 'database', 'network', 'firewall', 'application', 'cloud', 'address', 'domain', 'account', 'email', 'process', 'file', 'malware']
 export const TITLE_MAX = 160
 export const BODY_MAX = 4000
+export const BRIEF_MAX = 1500
 export const FIELD_MAX = 400
 export const EVIDENCE_MAX = 40
 export const BOARD_CARDS_MAX = 2000
@@ -21,7 +25,8 @@ export const BOARD_CARDS_MAX = 2000
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS boards (
   id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, rev INTEGER NOT NULL DEFAULT 0,
-  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, archived INTEGER NOT NULL DEFAULT 0);
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, archived INTEGER NOT NULL DEFAULT 0,
+  brief TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS cards (
   id INTEGER PRIMARY KEY AUTOINCREMENT, board_id INTEGER NOT NULL, kind TEXT NOT NULL, title TEXT NOT NULL,
   body TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'open', fields TEXT NOT NULL DEFAULT '{}',
@@ -96,7 +101,7 @@ const rowToCard = row => ({
   ...JSON.parse(row.fields), x: row.x, y: row.y, by: row.by, createdAt: row.created_at, updatedAt: row.updated_at,
 })
 const rowToLink = row => ({ id: row.id, from: row.from_id, to: row.to_id, kind: row.kind, label: row.label, by: row.by, createdAt: row.created_at })
-const rowToBoard = row => ({ id: row.id, title: row.title, rev: row.rev, createdAt: row.created_at, updatedAt: row.updated_at, archived: row.archived === 1 })
+const rowToBoard = row => ({ id: row.id, title: row.title, brief: row.brief ?? '', rev: row.rev, createdAt: row.created_at, updatedAt: row.updated_at, archived: row.archived === 1 })
 
 // What a card must carry before it may claim something. Checked by the program, not
 // left to the Bot's care: a confirmed step without records is a guess with a label.
@@ -116,6 +121,8 @@ export function openBoardStore(filePath, { now = () => Date.now() } = {}) {
   const db = new DatabaseSync(filePath)
   db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = OFF;')
   db.exec(SCHEMA)
+  // A board file written before a case had a brief.
+  if (!db.prepare('PRAGMA table_info(boards)').all().some(column => column.name === 'brief')) db.exec("ALTER TABLE boards ADD COLUMN brief TEXT NOT NULL DEFAULT ''")
   const one = (sql, ...args) => db.prepare(sql).get(...args)
   const all = (sql, ...args) => db.prepare(sql).all(...args)
   const run = (sql, ...args) => db.prepare(sql).run(...args)
@@ -160,14 +167,14 @@ export function openBoardStore(filePath, { now = () => Date.now() } = {}) {
     return board
   }
 
-  const openBoard = (title, by = '') => {
+  const openBoard = (title, by = '', { brief } = {}) => {
     const clean = text(title, 80)
     if (clean === '') refuse('A case needs a title')
     const existing = one('SELECT * FROM boards WHERE title = ? COLLATE NOCASE AND archived = 0', clean)
     if (existing) return { board: rowToBoard(existing), created: false }
     const board = tx(() => {
       const at = now()
-      const id = Number(run('INSERT INTO boards (title, created_at, updated_at) VALUES (?, ?, ?)', clean, at, at).lastInsertRowid)
+      const id = Number(run('INSERT INTO boards (title, brief, created_at, updated_at) VALUES (?, ?, ?, ?)', clean, text(brief, BRIEF_MAX), at, at).lastInsertRowid)
       touch(id, by, 'open', `board ${id}`, clean)
       return rowToBoard(boardRow(id))
     })
@@ -175,7 +182,7 @@ export function openBoardStore(filePath, { now = () => Date.now() } = {}) {
     return { board, created: true }
   }
 
-  const updateBoard = (id, { title, archived }, by = '') => {
+  const updateBoard = (id, { title, archived, brief }, by = '') => {
     const board = needBoard(id)
     tx(() => {
       if (title !== undefined) {
@@ -183,6 +190,10 @@ export function openBoardStore(filePath, { now = () => Date.now() } = {}) {
         if (clean === '') refuse('A case needs a title')
         run('UPDATE boards SET title = ? WHERE id = ?', clean, board.id)
         touch(board.id, by, 'rename', `board ${board.id}`, clean)
+      }
+      if (brief !== undefined && text(brief, BRIEF_MAX) !== board.brief) {
+        run('UPDATE boards SET brief = ? WHERE id = ?', text(brief, BRIEF_MAX), board.id)
+        touch(board.id, by, 'brief', `board ${board.id}`, text(brief, 200))
       }
       if (archived !== undefined) {
         run('UPDATE boards SET archived = ? WHERE id = ?', archived ? 1 : 0, board.id)

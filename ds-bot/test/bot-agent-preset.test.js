@@ -143,7 +143,9 @@ function start({ presets = ROSTER, team = TEAM, home: reuse } = {}) {
     route = options
     return register(options)
   }
-  rt = createRuntime(ctx, { home })
+  // The fake Sessions here all report the team workspace as their folder, whatever cwd
+  // they were made with, so a Bot with a folder of its own would look moved.
+  rt = createRuntime(ctx, { home, ownFolders: false })
   const call = async (endpoint, payload = {}) => (await route.fetch(new Request('http://localhost/api/bot', {
     method: 'POST', body: JSON.stringify({ endpoint, payload }),
   }))).json()
