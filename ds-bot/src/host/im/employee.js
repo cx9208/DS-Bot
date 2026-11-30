@@ -101,6 +101,7 @@ const ACK_EMOJI = 'Get'
 // A request with no message, file or reaction from the Bot this long after it came in
 // gets one reminder to at least react.
 const ACK_REMINDER_MS = 60_000
+const REMINDED_MAX = 100
 // A request stays one a later reply may answer for this long.
 const ASK_TTL_MS = 24 * 60 * 60_000
 // Message ids already taken in, so Feishu sending an event again, or a catch-up
@@ -272,16 +273,17 @@ export function installEmployee(rt, { connections, handleOf, inboxOf, saveInbox,
     if (words.length > 0) rt.setRecallQuery?.(requestId, words.join('\n'))
     return requestId
   }
-  const steerIn = async (sessionId, text, triggers) => {
+  const steerIn = async (sessionId, text, requestId, stale = () => false) => {
     const agent = await rt.resolveAgent(sessionId)
-    agent.steer(createUserMessage({ content: [{ type: 'text', text }], source: { kind: 'user', rpcId: noticeId(triggers) } }))
+    if (stale()) return
+    agent.steer(createUserMessage({ content: [{ type: 'text', text }], source: { kind: 'user', rpcId: requestId } }))
     await rt.ctx.sessions?.flush?.(agent.session)
   }
   // A Bot that is working sees the news at once, the way a person sees a message
   // pop up, and decides whether to break off for it.
   const steer = async (sessionId, conn, chatKey, entry) => {
     const text = reading.get(sessionId)?.has(chatKey) ? steerNotice({ chatKey, ...entry }) : busyNotice({ chatKey, ...entry })
-    await steerIn(sessionId, text, entry.triggers)
+    await steerIn(sessionId, text, noticeId(entry.triggers))
     let chats = steered.get(sessionId)
     if (chats === undefined) steered.set(sessionId, chats = new Map())
     chats.set(`${conn.id}\n${chatKey}`, { connId: conn.id, chatKey })
@@ -413,16 +415,35 @@ export function installEmployee(rt, { connections, handleOf, inboxOf, saveInbox,
     clearTimeout(unanswered.get(key)?.timer)
     unanswered.delete(key)
   }
-  // A message or file to the chat, or to the person of a direct chat, is a response.
-  const respondedIn = (conn, to) => {
-    for (const [key, held] of unanswered) {
-      if (held.connId !== conn.id) continue
-      if (held.chatKey === to || (held.kind === 'direct' && held.triggers.some(entry => entry.id === to))) answered(key)
+  // Reminders given out with no response since. One that comes in while the model writes
+  // its response waits for the step to end, when the response is already out.
+  const reminded = new Set()
+  const withdraw = async (held) => {
+    try {
+      const conn = fresh(held.connId)
+      if (conn === undefined) return
+      const agent = await rt.resolveAgent(rt.chatOf(conn.botId))
+      // Found by its request: a cut model call or a new part moves it to another queue.
+      const queued = [...(agent.inbox?.nextStep ?? []), ...(agent.inbox?.nextTurn ?? [])]
+        .filter(message => message.source?.rpcId === held.requestId)
+      if (queued.filter(message => agent.inbox.remove(message.id)).length > 0) await rt.ctx.sessions?.flush?.(agent.session)
+    } catch (error) {
+      rt.warn?.('ds-bot: feishu reminder could not be withdrawn: %s', error?.message ?? error)
     }
   }
-  const reactedTo = (messageId) => {
-    for (const [key, held] of unanswered) if (held.triggers.some(entry => entry.messageId === messageId)) answered(key)
+  const responded = async (matches) => {
+    for (const [key, held] of unanswered) if (matches(held)) answered(key)
+    const late = [...reminded].filter(matches)
+    for (const held of late) {
+      held.answered = true
+      reminded.delete(held)
+    }
+    for (const held of late) await withdraw(held)
   }
+  // A message or file to the chat, or to the person of a direct chat, is a response.
+  const respondedIn = (conn, to) => responded(held => held.connId === conn.id
+    && (held.chatKey === to || (held.kind === 'direct' && held.triggers.some(entry => entry.id === to))))
+  const reactedTo = messageId => responded(held => held.triggers.some(entry => entry.messageId === messageId))
   const waitedFor = ms => (ms < 60_000 ? `${Math.round(ms / 1000)} seconds` : ms < 120_000 ? 'a minute' : `${Math.round(ms / 60_000)} minutes`)
   const remind = async (key, after) => {
     const held = unanswered.get(key)
@@ -434,16 +455,22 @@ export function installEmployee(rt, { connections, handleOf, inboxOf, saveInbox,
       `[Feishu] ${whoOf(held.triggers)} has waited over ${waitedFor(after)} in chat ${held.chatKey} with no response from you (${ids}).`,
       `Respond now, before you go on: at least put a 了解 reaction on #${held.triggers.at(-1).messageId} with feishu_acknowledge, so they know you got it; answer with feishu_send_message instead if you can answer right away.`,
     ].join('\n')
+    held.requestId = noticeId(held.triggers)
+    reminded.add(held)
+    if (reminded.size > REMINDED_MAX) reminded.delete(reminded.values().next().value)
     const sessionId = rt.chatOf(conn.botId)
     if (busy(sessionId)) {
       try {
-        await steerIn(sessionId, text, held.triggers)
+        await steerIn(sessionId, text, held.requestId, () => held.answered)
         return
       } catch (error) {
         rt.warn?.('ds-bot: feishu reminder could not join the running turn: %s', error?.message ?? error)
       }
     }
-    await rt.sendUser({ sessionId: conn.botId, content: [{ type: 'text', text }], requestId: noticeId(held.triggers) })
+    if (held.answered) return
+    await rt.sendUser({ sessionId: conn.botId, content: [{ type: 'text', text }], requestId: held.requestId })
+    // The response came while this was being sent, before there was anything to withdraw.
+    if (held.answered) await withdraw(held)
   }
 
   // ------------------------------------------------------- seen, own, followed
@@ -650,6 +677,7 @@ export function installEmployee(rt, { connections, handleOf, inboxOf, saveInbox,
     settling.clear()
     for (const held of unanswered.values()) clearTimeout(held.timer)
     unanswered.clear()
+    reminded.clear()
     talks.clear()
     said.clear()
     // The stream was up until now; the IM module writes the state after this.
@@ -986,14 +1014,14 @@ Examples, for the format only (never claim facts from them). Bad: "我核了一�
       } catch (error) {
         sentByMe(conn, sent.filter(Boolean))
         if (sent.length > 0) {
-          respondedIn(conn, to)
+          await respondedIn(conn, to)
           spoke(conn, chatKey, sent.filter(Boolean), replyTo)
         }
         const done = sent.length > 0 ? ` ${sent.length} of ${parts.length} went out first.` : ''
         return `Feishu did not take the message: ${error?.message ?? error}.${done}`
       }
       sentByMe(conn, sent.filter(Boolean))
-      respondedIn(conn, to)
+      await respondedIn(conn, to)
       spoke(conn, chatKey, sent.filter(Boolean), replyTo)
       if (replyTo !== undefined) follow(conn, to, [replyTo])
       const sends = sendsSinceAsked(conn, chatKey)
@@ -1023,7 +1051,7 @@ Examples, for the format only (never claim facts from them). Bad: "我核了一�
       if (!/^om_\w+$/.test(messageId)) return 'Name a message id (om_…).'
       try {
         await handleOf(conn.id).employee.react(messageId, ACK_EMOJI)
-        reactedTo(messageId)
+        await reactedTo(messageId)
         return `Reacted 了解 to #${messageId}.`
       } catch (error) {
         return `Feishu did not take the reaction: ${error?.message ?? error}. Reactions need the im:message.reactions:write_only permission on the Feishu app.`
@@ -1111,7 +1139,7 @@ Examples, for the format only (never claim facts from them). Bad: "我核了一�
         const data = await readFile(path)
         const sent = await inQueue(conn, to, () => handleOf(conn.id).employee.sendFile(to, { name: basename(path), data, replyTo: unquoted ? undefined : replyTo }))
         sentByMe(conn, [sent.messageId].filter(Boolean))
-        respondedIn(conn, to)
+        await respondedIn(conn, to)
         // A file is shown with a message, which is the reply: it keeps the requests open.
         const talk = talks.get(`${conn.id}\n${chatKeyOf(conn, to)}`)
         if (talk !== undefined && sent.messageId) {

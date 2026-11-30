@@ -414,6 +414,84 @@ test('a message, a file or a reaction stops the reminder; a working Bot gets it 
   assert.equal(s.prompts.length, 3)
 })
 
+// A Bot in a turn whose queues keep what joins it until the step ends, as DSH's do.
+const working = (s) => {
+  s.emitEvent('a', 'turn/start', {})
+  if (s.rt.live.get('a')?.turn === undefined) s.rt.live.set('a', { ...s.rt.live.get('a'), turn: {} })
+  const agent = s.agentOf('a')
+  const inbox = agent.inbox = {
+    nextStep: [], nextTurn: [],
+    remove(id) {
+      for (const lane of [this.nextStep, this.nextTurn]) {
+        const at = lane.findIndex(message => message.id === id)
+        if (at >= 0) return lane.splice(at, 1).length > 0
+      }
+      return false
+    },
+  }
+  agent.steer = message => { inbox.nextStep.push(message) }
+  const reminders = () => [...inbox.nextStep, ...inbox.nextTurn].filter(message => /has waited over/.test(message.content[0].text))
+  return { agent, inbox, reminders }
+}
+
+test('a response takes back a reminder the Bot has not read yet', async (t) => {
+  const s = await start({ ...QUICK, ackReminderMs: 80 })
+  t.after(s.stop)
+  const { inbox, reminders } = working(s)
+  await s.say({ ...msg(), messageId: 'om_one' })
+  await s.say(msg({ from: 'ou_li', chat: { key: 'oc_dm_li', kind: 'direct', title: '' } }))
+  await delay(120)
+  assert.equal(reminders().length, 2)
+  const news = inbox.nextStep.length - 2
+  // It may have moved to the other queue by then.
+  const moved = reminders().find(message => /oc_dm_zhang/.test(message.content[0].text))
+  inbox.remove(moved.id)
+  inbox.nextTurn.push(moved)
+  assert.match(await s.tool('feishu_send_message')({ purpose: 'answer', chat: 'oc_dm_zhang', text: '好的' }), /^Sent/)
+  assert.deepEqual(reminders().map(message => /oc_dm_li/.test(message.content[0].text)), [true], 'the other chat still waits')
+  assert.match(await s.tool('feishu_send_message')({ purpose: 'answer', chat: 'ou_li', text: '在的' }), /^Sent/)
+  assert.equal(reminders().length, 0)
+  await s.say({ ...msg(), messageId: 'om_two' })
+  await delay(120)
+  assert.equal(reminders().length, 1, 'a later request is reminded of again')
+  await s.tool('feishu_acknowledge')({ message_id: 'om_two' })
+  assert.equal(reminders().length, 0)
+  assert.equal(inbox.nextStep.length, news + 1, 'only reminders are taken back')
+})
+
+test('a message that is not sent leaves the reminder', async (t) => {
+  const s = await start({ ...QUICK, ackReminderMs: 80 })
+  t.after(s.stop)
+  const { reminders } = working(s)
+  await s.say(msg())
+  await delay(120)
+  assert.equal(reminders().length, 1)
+  assert.match(await s.tool('feishu_send_message')({ purpose: 'acknowledge', chat: 'oc_dm_zhang', text: '好'.repeat(200) }), /^Not sent/)
+  assert.equal(reminders().length, 1)
+})
+
+test('a response while the reminder is on its way keeps it out of the turn', async (t) => {
+  const s = await start({ ...QUICK, ackReminderMs: 80 })
+  t.after(s.stop)
+  const { agent, reminders } = working(s)
+  await s.say(msg())
+  const resolveAgent = s.ctx.sessionController.resolveAgent
+  let open
+  const gate = new Promise(resolve => { open = resolve })
+  let held = false
+  s.ctx.sessionController.resolveAgent = async () => {
+    if (!held) { held = true; await gate }
+    return { agent }
+  }
+  while (!held) await delay(5)
+  assert.match(await s.tool('feishu_send_message')({ purpose: 'answer', chat: 'oc_dm_zhang', text: '好的' }), /^Sent/)
+  open()
+  await delay(20)
+  s.ctx.sessionController.resolveAgent = resolveAgent
+  assert.equal(reminders().length, 0)
+  assert.equal(s.prompts.length, 0)
+})
+
 test('a reply quotes its request once the chat went on after it', async (t) => {
   const s = await start()
   t.after(s.stop)
