@@ -194,6 +194,8 @@ To try the plugin by hand, start a bench and open the address that it prints:
 dev/bench.sh dev 3081 8771 reset    # mock model + DSH Web; data in ../.dsh-test-dev
 ```
 
+To continue an existing `.dsh-test-hunt` bench, stop its old process, then double-click `Start DS Bot.command` in the repository root on macOS, or run `dev/local.sh`. DSH Web opens at <http://127.0.0.1:3101> with the same bench data. Outbound HTTP(S) uses the local proxy on port `10808`; loopback traffic goes directly to the local services. Use `dev/local.sh stop` to stop without clearing the data.
+
 The mock model answers a fixed set of commands, so a bench costs no tokens. The commands are listed at the top of `dev/mock-llm.mjs`. Bench data stays in `.dsh-test-<name>/` next to the plugin folder and never touches your own `~/.dsh`.
 
 For a change to the context steward or its prompts (`src/host/steward.js`), also check it on a real model. `dev/steward-eval.mjs` runs its decisions on fixed conversation endings, and `dev/llm-tap.mjs` logs every call a real bench makes. Both cost tokens and explain their use at the top.

@@ -194,6 +194,8 @@ npm run test:browser
 dev/bench.sh dev 3081 8771 reset    # 模拟模型 + DSH Web；数据在 ../.dsh-test-dev
 ```
 
+要继续使用已有的 `.dsh-test-hunt` 数据，先停掉旧测试台，然后在 macOS 上双击仓库根目录的 `Start DS Bot.command`，或运行 `dev/local.sh`。DSH Web 会在 <http://127.0.0.1:3101> 打开，直接使用原数据。对外 HTTP(S) 请求走 `10808` 端口的本地代理，本地服务直连。用 `dev/local.sh stop` 停止并保留数据。
+
 模拟模型只回应一组固定命令，所以测试台不花 token。命令列在 `dev/mock-llm.mjs` 开头。测试台数据放在插件目录旁边的 `.dsh-test-<名字>/`，不会碰你自己的 `~/.dsh`。
 
 改上下文管家或它的提示词（`src/host/steward.js`）时，还要用真实模型检查。`dev/steward-eval.mjs` 在固定的对话结尾上跑它的决策，`dev/llm-tap.mjs` 记录真实测试台的每次调用。两者都花 token，用法写在文件开头。
