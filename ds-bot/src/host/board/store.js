@@ -14,7 +14,7 @@ export const CONFIDENCES = ['low', 'medium', 'high']
 export const BASES = ['fact', 'inference']
 // What a Bot is asked to choose an entity's type from. The type stays free text, so a
 // Bot can still name what none of these fits; the page then draws a plain mark.
-export const ENTITY_TYPES = ['attacker', 'host', 'server', 'database', 'network', 'firewall', 'application', 'cloud', 'address', 'domain', 'account', 'email', 'process', 'file', 'malware']
+export const ENTITY_TYPES = ['attacker', 'host', 'server', 'database', 'network', 'firewall', 'application', 'container', 'cloud', 'address', 'domain', 'account', 'email', 'process', 'file', 'malware']
 export const TITLE_MAX = 160
 export const BODY_MAX = 4000
 export const BRIEF_MAX = 1500

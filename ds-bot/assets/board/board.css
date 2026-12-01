@@ -167,6 +167,7 @@ body { background: var(--main); color: var(--ink); font: 14px/1.45 var(--sans); 
 .glyph[data-type="network"] { --tone: #34a853; }
 .glyph[data-type="firewall"] { --tone: #d6457f; }
 .glyph[data-type="application"] { --tone: #c44fd0; }
+.glyph[data-type="container"] { --tone: light-dark(#087c74, #60d5c5); }
 .glyph[data-type="cloud"] { --tone: #5b8def; }
 .glyph[data-type="email"] { --tone: #a2845e; }
 .card-entity[data-status="open"] .glyph { border-style: dashed; }

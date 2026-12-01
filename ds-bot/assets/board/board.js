@@ -35,7 +35,7 @@ Object.assign(ZH, {
   '+{n}s': '+{n} 秒', '+{n} min': '+{n} 分钟', '+{n} h': '+{n} 小时', '+{n} d': '+{n} 天',
   'host': '主机', 'address': '地址', 'account': '账号', 'process': '进程', 'file': '文件', 'domain': '域名',
   'attacker': '攻击者', 'server': '服务器', 'database': '数据库', 'network device': '网络设备', 'security device': '安全设备',
-  'application': '应用', 'email': '邮箱', 'cloud resource': '云资源', 'malware': '恶意程序', 'other': '其他',
+  'application': '应用', 'container': '容器', 'email': '邮箱', 'cloud resource': '云资源', 'malware': '恶意程序', 'other': '其他',
   'assign': '加入案件', 'unassign': '移出案件', 'Status': '状态',
   'reconnaissance': '侦察', 'resource development': '资源开发', 'initial access': '初始访问', 'execution': '执行', 'persistence': '持久化',
   'privilege escalation': '权限提升', 'defense evasion': '防御规避', 'credential access': '凭据访问', 'discovery': '发现',
@@ -90,13 +90,14 @@ const ICONS = {
   network: 'M6 27h36v12H6zM13 33h2M20 33h2M27 33h2M34 33h2M24 27V9M17 16l7-7l7 7',
   firewall: 'M6 10h36v28H6zM6 19h36M6 29h36M18 10v9M30 10v9M12 19v10M24 19v10M36 19v10M18 29v9M30 29v9',
   application: 'M6 9h36v30H6zM6 18h36M12 13.5h1M17 13.5h1M14 27h20M14 33h12',
+  container: 'M7 15l5-5h29v24l-5 5H7zM7 15h29l5-5M36 15v24M14 21v12M21 21v12M29 21v12',
   email: 'M6 11h36v26H6zM6 13l18 14l18-14',
   cloud: 'M14 37h22a8 8 0 0 0 1-16a11 11 0 0 0-21-2a9 9 0 0 0-2 18z',
   malware: 'M24 14c6 0 9 5 9 12s-3 13-9 13s-9-6-9-13s3-12 9-12zM18 14l-3-5M30 14l3-5M15 23H7M15 31H8M33 23h8M33 31h7M24 20v19',
   other: 'M24 6l16 9v18l-16 9l-16-9V15z',
 }
 // The types a Bot is asked to choose from (store.js), then the words Bots use anyway.
-const ENTITY_ICONS = ['attacker', 'host', 'server', 'database', 'network', 'firewall', 'application', 'cloud', 'address', 'domain', 'account', 'email', 'process', 'file', 'malware']
+const ENTITY_ICONS = ['attacker', 'host', 'server', 'database', 'network', 'firewall', 'application', 'container', 'cloud', 'address', 'domain', 'account', 'email', 'process', 'file', 'malware']
 const TYPE_LABEL = { network: 'network device', firewall: 'security device', cloud: 'cloud resource' }
 const typeLabel = type => t(TYPE_LABEL[type] ?? type)
 const entityIcon = (type) => {
@@ -104,6 +105,7 @@ const entityIcon = (type) => {
   if (ENTITY_ICONS.includes(text)) return text
   if (/attack|adversar|threat|actor|intruder|hacker|apt|攻击者|攻击方|黑客|团伙/.test(text)) return 'attacker'
   if (/malware|trojan|virus|ransom|backdoor|webshell|implant|木马|病毒|后门|恶意|样本/.test(text)) return 'malware'
+  if (/\bcontainers?\b|\bpods?\b|容器|^docker$/.test(text)) return 'container'
   if (/database|\bdb\b|sql|oracle|mongo|redis|数据库/.test(text)) return 'database'
   if (/firewall|waf|\bids\b|\bips\b|\bedr\b|siem|security device|防火墙|安全设备|堡垒机/.test(text)) return 'firewall'
   if (/network|router|switch|gateway|vpn|proxy|load ?balancer|网络设备|路由|交换机|网关|代理/.test(text)) return 'network'

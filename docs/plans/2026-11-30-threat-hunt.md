@@ -84,7 +84,7 @@
 
 卡片种类：`lead`（值得追的异常）、`entity`（对象，见下）、`event`（攻击的一步）、`evidence`（能说明问题的记录）、`hypothesis`、`gap`（缺口和疑点）、`injection`（数据里的注入尝试）、`note`。状态：`open`、`confirmed`、`refuted`。
 
-对象的类型（`entity_type`）让 Bot 从 15 种里选：`attacker`（攻击者）、`host`（终端主机）、`server`、`database`、`network`（路由器、交换机、网关、VPN）、`firewall`（防火墙、WAF、IDS、EDR 等安全设备）、`application`（Web 应用、服务、API）、`cloud`、`address`、`domain`、`account`、`email`、`process`、`file`、`malware`。每种在页面上有自己的图标和颜色。类型仍然是自由文本：Bot 写了别的词，页面按常见说法（中英文）归到这 15 种里，归不进去的画一个中性的图标，标「其他」。攻击者钉成一个对象，并写成它从外部发起的那些步骤的来源，资产视角里它就是攻击路径的起点。
+对象的类型（`entity_type`）让 Bot 从 16 种里选：`attacker`（攻击者）、`host`（终端主机）、`server`、`database`、`network`（路由器、交换机、网关、VPN）、`firewall`（防火墙、WAF、IDS、EDR 等安全设备）、`application`（Web 应用、服务、API）、`container`（容器实例或 Kubernetes Pod）、`cloud`、`address`、`domain`、`account`、`email`、`process`、`file`、`malware`。每种在页面上有自己的图标和颜色。类型仍然是自由文本：Bot 写了别的词，页面按常见说法（中英文）归到对应类型，归不进去的画一个中性的图标，标「其他」。攻击者钉成一个对象，并写成它从外部发起的那些步骤的来源，资产视角里它就是攻击路径的起点。
 
 卡片的其他字段：时间、来源 → 目标、ATT&CK 技术和战术、结果（尝试 / 成功 / 失败 / 未知）、置信度、依据（事实 / 推断）、证据（原始记录的编号）、反证、缺口。
 

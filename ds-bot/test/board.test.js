@@ -138,7 +138,7 @@ test('the board tools go to security analysis Bots and to a list that names them
   t.after(() => ctx.dispose())
   // An entity's type is chosen from a list that has the attacker and the usual assets.
   const types = JSON.stringify(rt.teamTools.find(def => def.name === 'board_pin'))
-  for (const type of ['attacker', 'host', 'server', 'database', 'network', 'firewall', 'application', 'account', 'malware']) assert.ok(ENTITY_TYPES.includes(type) && types.includes(type), type)
+  for (const type of ['attacker', 'host', 'server', 'database', 'network', 'firewall', 'application', 'container', 'account', 'malware']) assert.ok(ENTITY_TYPES.includes(type) && types.includes(type), type)
   assert.equal(rt.toolOffered('board_pin', 'chief'), true)
   assert.equal(rt.toolOffered('board_read', 'hunter'), true)
   assert.equal(rt.toolOffered('board_pin', 'writer'), false)
@@ -194,6 +194,16 @@ test('a Main Bot opens a case and puts Bots on it; a Bot pins only to its own ca
   assert.match(await tool('board_open', { title: 'Mail gateway', remove_bots: ['Scout'] }, 'chief'), /Scout is off the case\. No Bot is on it yet/)
   assert.deepEqual(rt.casesOf('scout').map(board => board.id), [1])
   assert.match(await tool('board_pin', { card: 'C3', remove: true, reason: 'done' }, 'chief'), /Took C3 off the board/)
+})
+
+test('the board keeps container entities and their free-text types for the page', async (t) => {
+  const { ctx, rt, tool } = start()
+  t.after(() => ctx.dispose())
+  const { board } = await rt.boardEndpoint('open', { title: 'Container inventory' })
+  assert.match(await tool('board_pin', { kind: 'entity', title: 'Checkout', entity_type: 'container' }, 'chief'), /^Pinned C1/)
+  assert.match(await tool('board_pin', { kind: 'entity', title: 'Worker', entity_type: 'Kubernetes Pod' }, 'chief'), /^Pinned C2/)
+  const { cards } = await rt.boardEndpoint('view', { board: String(board.id) })
+  assert.deepEqual(cards.map(({ title, entityType }) => [title, entityType]), [['Checkout', 'container'], ['Worker', 'Kubernetes Pod']])
 })
 
 test('the page works on the same cases as the user: view, assign, pin, report', async (t) => {
