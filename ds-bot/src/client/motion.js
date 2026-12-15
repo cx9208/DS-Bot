@@ -1,7 +1,8 @@
-import { createElement as h, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { effectsTier, reducedEffects, reducedMotion } from './effects.js'
+import { createElement as h, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { effectsTier, PAGE_LOADING, reducedEffects, reducedMotion } from './effects.js'
+import { SPRINGS } from '../shared/motion-springs.js'
 
-export { effectsTier, reducedEffects, reducedMotion }
+export { effectsTier, PAGE_LOADING, reducedEffects, reducedMotion }
 
 // Touch devices never hover: controls revealed on hover need a tap path instead.
 export const noHover = () => window.matchMedia?.('(hover: none)').matches === true
@@ -47,29 +48,31 @@ export function springEasing(stiffness, damping) {
   return { duration, easing: `linear(${points.join(',')})`, stiffness, damping, progress }
 }
 
-// The capsule's two springs: a gentle one (ω=20, ζ=0.78) reshapes surfaces, a
-// tighter one (ω=30, ζ=0.8) answers the press.
-export const SPRING_SHAPE = springEasing(400, 31.2)
-export const SPRING_TAP = springEasing(900, 48)
+// The spring physics themselves are shared with the phone in shared/motion-springs.js;
+// these are the same numbers sampled into CSS easings.
+export const SPRING_SHAPE = springEasing(SPRINGS.shape.stiffness, SPRINGS.shape.damping)
+export const SPRING_TAP = springEasing(SPRINGS.tap.stiffness, SPRINGS.tap.damping)
 // Rows of a list move to new places on ω=22, ζ=0.8.
-export const SPRING_LIST = springEasing(484, 35.2)
+export const SPRING_LIST = springEasing(SPRINGS.list.stiffness, SPRINGS.list.damping)
 // A looser spring (ω≈18, ζ≈0.56) that overshoots a little, for a surface that stretches
 // open, and a quicker one for a mark that pops in.
-export const SPRING_STRETCH = springEasing(320, 20)
-export const SPRING_POP = springEasing(500, 22)
+export const SPRING_STRETCH = springEasing(SPRINGS.stretch.stiffness, SPRINGS.stretch.damping)
+export const SPRING_POP = springEasing(SPRINGS.pop.stiffness, SPRINGS.pop.damping)
 // A thumb's two edges: the one in front runs the fast spring (ω=28), the one behind
 // the slower one (ω=17), so the thumb stretches into the move and settles behind it
 // within about a quarter second.
-export const SPRING_LEAD = springEasing(784, 48.2)
-export const SPRING_TRAIL = springEasing(289, 29.2)
+export const SPRING_LEAD = springEasing(SPRINGS.lead.stiffness, SPRINGS.lead.damping)
+export const SPRING_TRAIL = springEasing(SPRINGS.trail.stiffness, SPRINGS.trail.damping)
 // Critically damped layout glide (ω≈31.6, ζ=1) for sidebar row reordering.
-export const SPRING_GLIDE = springEasing(1000, 63)
+export const SPRING_GLIDE = springEasing(SPRINGS.glide.stiffness, SPRINGS.glide.damping)
 // Critically damped pane slide (ω=28, ζ=1, zero overshoot) for bounded edge surfaces
 // like the left sidebar and conversation margins (#2412).
-export const SPRING_SLIDE = springEasing(784, 56)
-// A highlight that follows the keyboard and pointer down a list keeps up on stiffer
-// edges (ω=30 and ω=20).
-export const QUICK_EDGES = { lead: springEasing(900, 51), trail: springEasing(400, 34) }
+export const SPRING_SLIDE = springEasing(SPRINGS.slide.stiffness, SPRINGS.slide.damping)
+// A highlight that follows the keyboard and pointer down a list shares SPRING_SLIDE
+// (ω=28, ζ=1): critically damped so equal-height rows glide without stretching or
+// layout height writes, and paced so multi-row moves stay under one row per 60Hz frame
+// without stroboscopic gaps.
+export const QUICK_EDGES = { lead: SPRING_SLIDE, trail: SPRING_SLIDE }
 
 export const spring = (curve, ...properties) => properties.map(property => `${property} ${curve.duration}ms ${curve.easing}`).join(',')
 
@@ -82,13 +85,19 @@ export function liveSprings(apply) {
   const current = {}
   let frame = 0
   let last = 0
+  let fresh = false
   const cancel = () => {
     if (frame && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(frame)
     frame = 0
+    fresh = false
   }
   const step = (now) => {
     const stamp = Number.isFinite(now) ? now : performance.now()
-    const dt = Math.min(0.5, Math.max(0.001, (stamp - last) / 1000))
+    const elapsed = (stamp - last) / 1000
+    // Chromium's rAF timestamp is the VSync start time, which can predate the input
+    // event's performance.now(); avoid stalling the first frame at 1ms when starting from rest.
+    const dt = Math.min(0.5, fresh && elapsed < 0.004 ? 1 / 60 : Math.max(0.001, elapsed))
+    fresh = false
     last = stamp
     const steps = Math.ceil(dt * 240)
     const h = dt / steps
@@ -131,7 +140,7 @@ export function liveSprings(apply) {
         else Object.assign(value, { to, k, c })
       }
       if (immediate) { cancel(); apply(current, false); return }
-      if (!frame) { last = performance.now(); frame = requestAnimationFrame(step) }
+      if (!frame) { fresh = true; last = performance.now(); frame = requestAnimationFrame(step) }
     },
     reset: () => { values.clear(); for (const key of Object.keys(current)) delete current[key]; cancel() },
     stop: cancel,
@@ -153,20 +162,33 @@ export function useGlide(key, { axis = 'x', selector = CHOSEN, lead = SPRING_LEA
   const thumb = useRef(null)
   const own = useRef(null)
   if (own.current === null) {
+    // Round to 0.01px so IEEE-754 noise (e.g. 36.00000000000003) does not trigger
+    // redundant width/height layout writes while an equal-size thumb glides.
+    const px = value => `${Math.round(Math.max(0, value) * 100) / 100}px`
     own.current = {
-      key: undefined, syncKey: undefined, axis, node: null, observer: null,
+      key: undefined, syncKey: undefined, axis, node: null, observedChosen: null, observer: null, thumbNode: null, lastW: '', lastH: '',
       springs: liveSprings((values) => {
         const knob = thumb.current
         if (!knob) return
-        const currentAxis = own.current.axis
+        const state = own.current
+        if (state.thumbNode !== knob) { state.thumbNode = knob; state.lastW = ''; state.lastH = '' }
+        const currentAxis = state.axis
         if (currentAxis === 'both') {
           knob.style.transform = `translate3d(${values.x0}px,${values.y0}px,0)`
-          knob.style.width = `${Math.max(0, values.x1 - values.x0)}px`
-          knob.style.height = `${Math.max(0, values.y1 - values.y0)}px`
+          const width = px(values.x1 - values.x0)
+          const height = px(values.y1 - values.y0)
+          if (width !== state.lastW) { state.lastW = width; knob.style.width = width }
+          if (height !== state.lastH) { state.lastH = height; knob.style.height = height }
           return
         }
         knob.style.transform = currentAxis === 'x' ? `translateX(${values.start}px)` : `translateY(${values.start}px)`
-        knob.style[currentAxis === 'x' ? 'width' : 'height'] = `${Math.max(0, values.end - values.start)}px`
+        const size = px(values.end - values.start)
+        if (currentAxis === 'x') {
+          if (size !== state.lastW) { state.lastW = size; knob.style.width = size }
+        } else if (size !== state.lastH) {
+          state.lastH = size
+          knob.style.height = size
+        }
       }),
     }
   }
@@ -178,19 +200,28 @@ export function useGlide(key, { axis = 'x', selector = CHOSEN, lead = SPRING_LEA
     if (!container || !knob) return
     const currentAxis = own.current.axis
     const chosen = container.querySelector(selector)
+    if (own.current.observer && own.current.observedChosen !== chosen) {
+      if (own.current.observedChosen) own.current.observer.unobserve(own.current.observedChosen)
+      own.current.observedChosen = chosen
+      if (chosen) own.current.observer.observe(chosen)
+    }
     if (!chosen) { knob.dataset.hidden = ''; return }
     const { springs } = own.current
     const before = springs.target()
+    const now = springs.current()
     const hidden = knob.dataset.hidden !== undefined
     if (currentAxis === 'both') {
       const x0 = chosen.offsetLeft
       const x1 = x0 + chosen.offsetWidth
       const y0 = chosen.offsetTop
       const y1 = y0 + chosen.offsetHeight
-      if (jump && !hidden && before?.x0 === x0 && before?.x1 === x1 && before?.y0 === y0 && before?.y1 === y1 && container.dataset.glide !== undefined) return
+      const settled = !springs.isRunning() && now?.x0 === x0 && now?.x1 === x1 && now?.y0 === y0 && now?.y1 === y1
+      if (!hidden && before?.x0 === x0 && before?.x1 === x1 && before?.y0 === y0 && before?.y1 === y1 && container.dataset.glide !== undefined && (springs.isRunning() || settled)) return
       delete knob.dataset.hidden
-      const forwardX = before === null || x0 >= before.x0
-      const forwardY = before === null || y0 >= before.y0
+      const refX = now?.x0 ?? before?.x0
+      const refY = now?.y0 ?? before?.y0
+      const forwardX = refX === undefined || x0 >= refX
+      const forwardY = refY === undefined || y0 >= refY
       springs.set(
         { x0, x1, y0, y1 },
         {
@@ -206,9 +237,11 @@ export function useGlide(key, { axis = 'x', selector = CHOSEN, lead = SPRING_LEA
     }
     const start = currentAxis === 'x' ? chosen.offsetLeft : chosen.offsetTop
     const end = start + (currentAxis === 'x' ? chosen.offsetWidth : chosen.offsetHeight)
-    if (jump && !hidden && before?.start === start && before?.end === end && container.dataset.glide !== undefined) return
+    const settled = !springs.isRunning() && now?.start === start && now?.end === end
+    if (!hidden && before?.start === start && before?.end === end && container.dataset.glide !== undefined && (springs.isRunning() || settled)) return
     delete knob.dataset.hidden
-    const forward = before === null || start >= before.start
+    const refStart = now?.start ?? before?.start
+    const forward = refStart === undefined || start >= refStart
     springs.set({ start, end }, forward ? { start: trail, end: lead } : { start: lead, end: trail }, jump || hidden || before === null || reducedMotion())
     container.dataset.glide = ''
   }
@@ -224,6 +257,8 @@ export function useGlide(key, { axis = 'x', selector = CHOSEN, lead = SPRING_LEA
     state.syncKey = syncKey
     if (axisChanged) {
       state.axis = axis
+      state.lastW = ''
+      state.lastH = ''
       state.springs.reset()
       if (thumb.current) {
         thumb.current.style.transform = ''
@@ -233,6 +268,7 @@ export function useGlide(key, { axis = 'x', selector = CHOSEN, lead = SPRING_LEA
     }
     if (node !== state.node) {
       state.observer?.disconnect()
+      state.observedChosen = null
       if (!node) state.springs.stop()
       state.node = node
       state.observer = node && typeof ResizeObserver === 'function' ? new ResizeObserver(() => place(true)) : null
@@ -240,7 +276,7 @@ export function useGlide(key, { axis = 'x', selector = CHOSEN, lead = SPRING_LEA
     }
     place(fresh)
   })
-  useEffect(() => () => { own.current.observer?.disconnect(); own.current.observer = null; own.current.node = null; own.current.springs.stop() }, [])
+  useEffect(() => () => { own.current.observer?.disconnect(); own.current.observer = null; own.current.observedChosen = null; own.current.node = null; own.current.springs.stop() }, [])
   return { box, thumb, sync: () => place(true) }
 }
 
@@ -376,24 +412,108 @@ export function useFlip(list, key, selector, id = node => node.dataset.flip) {
   }, [key])
 }
 
-// `box` changes height on SPRING_SHAPE when a change of `key` changes its content, so
-// a surface reshapes around what it holds instead of jumping. A change that comes
-// mid-morph starts from the height on screen. The box clips its content meanwhile.
-// The resting height comes from a ResizeObserver: reading it on every render would lay
-// out the page once per render, the panel's whole first frame when it opens.
-export function useMorph(box, key, { width: morphWidth = false, curve = SPRING_SHAPE } = {}) {
-  const last = useRef({ key, height: null, width: null, node: null, observer: null })
+const VERTICAL_SCROLL_OVERFLOW = new Set(['auto', 'scroll', 'overlay'])
+const scrollTrackers = new WeakMap()
+
+// Nearest ancestor that actually scrolls vertically (falling back to the first
+// vertical-scroll container when none overflows yet), used to keep height-shrinking
+// morphs from permanently clamping scrollTop during pre-animation measurement.
+export function findScrollParent(node) {
+  let el = node?.parentElement ?? null
+  let fallback = null
+  while (el && el.nodeType === 1) {
+    const oy = typeof getComputedStyle === 'function' ? getComputedStyle(el).overflowY : el.style?.overflowY
+    if (VERTICAL_SCROLL_OVERFLOW.has(oy)) {
+      if ((el.scrollHeight ?? 0) > (el.clientHeight ?? 0) + 1 || (el.scrollTop ?? 0) > 0) return el
+      if (fallback === null) fallback = el
+    }
+    el = el.parentElement
+  }
+  return fallback
+}
+
+function retainScrollTracker(scroller) {
+  if (!scroller || typeof scroller.addEventListener !== 'function') return () => {}
+  let entry = scrollTrackers.get(scroller)
+  if (!entry) {
+    const record = () => { entry.top = scroller.scrollTop ?? 0 }
+    entry = { top: scroller.scrollTop ?? 0, refs: 0, record }
+    scroller.addEventListener('scroll', record, { passive: true })
+    scroller.addEventListener('pointerdown', record, { passive: true, capture: true })
+    scroller.addEventListener('keydown', record, { passive: true, capture: true })
+    scrollTrackers.set(scroller, entry)
+  }
+  entry.refs += 1
+  let released = false
+  return () => {
+    if (released) return
+    released = true
+    entry.refs -= 1
+    if (entry.refs <= 0) {
+      scroller.removeEventListener('scroll', entry.record)
+      scroller.removeEventListener('pointerdown', entry.record, true)
+      scroller.removeEventListener('keydown', entry.record, true)
+      scrollTrackers.delete(scroller)
+    }
+  }
+}
+
+// Records the current scrollTop for a scroller (or the enclosing scroller of `node`),
+// covering programmatic `.click()` or `scrollTop = ...` calls before async `scroll` fires.
+export function noteScrollTop(node) {
+  if (!node) return
+  const direct = scrollTrackers.get(node)
+  if (direct) { direct.top = node.scrollTop ?? 0; return }
+  const scroller = findScrollParent(node)
+  const entry = scroller ? scrollTrackers.get(scroller) : null
+  if (entry) entry.top = scroller.scrollTop ?? 0
+}
+
+// Restores scrollTop after `node.animate` puts a shrinking card back at `fromH` so a
+// temporary clamp during synchronous `offsetHeight` measurement never causes a frame-1 jump.
+// When `shrunkMax` is provided, only restores if `scrollTop` actually hit that shrunk ceiling
+// (preventing a stale cached `savedTop` from undoing a same-frame programmatic scroll-up).
+export function restoreClampedScrollTop(scroller, savedTop, shrunkMax = null) {
+  if (!scroller || !Number.isFinite(savedTop)) return
+  const current = scroller.scrollTop ?? 0
+  const entry = scrollTrackers.get(scroller)
+  if (shrunkMax !== null && Number.isFinite(shrunkMax) && current < shrunkMax - 1.5) {
+    if (entry) entry.top = current
+    return
+  }
+  if (savedTop <= current + 0.5) return
+  const max = Math.max(0, (scroller.scrollHeight ?? 0) - (scroller.clientHeight ?? 0))
+  const next = Math.min(savedTop, max)
+  if (next > current + 0.5) {
+    scroller.scrollTop = next
+    if (entry) entry.top = scroller.scrollTop ?? next
+  }
+}
+
+// `box` changes height smoothly when a change of `key` changes its content, so a surface
+// reshapes around what it holds instead of jumping. Vertical in-flow morphs default to the
+// critically damped SPRING_SLIDE (zero overshoot, so bottom-anchored scrollers never bounce);
+// 2D capsule morphs (`width: true`) keep SPRING_SHAPE. A change that comes mid-morph starts
+// from the height on screen. The box clips its content meanwhile. The resting height comes
+// from a ResizeObserver: reading it on every render would lay out the page once per render.
+export function useMorph(box, key, { width: morphWidth = false, curve = morphWidth ? SPRING_SHAPE : SPRING_SLIDE } = {}) {
+  const last = useRef({ key, height: null, width: null, node: null, observer: null, scroller: null, scrollerChecked: false, releaseScroll: null })
   useLayoutEffect(() => {
     const node = box.current
     const state = last.current
     if (node !== state.node) {
       state.observer?.disconnect()
+      state.releaseScroll?.()
+      const scroller = node && !morphWidth ? findScrollParent(node) : null
       Object.assign(state, {
         key,
         height: node ? node.offsetHeight : null,
         width: node ? node.offsetWidth : null,
         node,
         observer: null,
+        scroller,
+        scrollerChecked: Boolean(node),
+        releaseScroll: scroller ? retainScrollTracker(scroller) : null,
       })
       if (!node || typeof ResizeObserver !== 'function') return
       state.observer = new ResizeObserver(([entry]) => {
@@ -406,16 +526,31 @@ export function useMorph(box, key, { width: morphWidth = false, curve = SPRING_S
       return
     }
     if (!node || key === state.key) return
+    if (!morphWidth && (!state.scrollerChecked || (state.scroller !== null && !state.scroller.isConnected))) {
+      state.releaseScroll?.()
+      state.scroller = findScrollParent(node)
+      state.scrollerChecked = true
+      state.releaseScroll = state.scroller ? retainScrollTracker(state.scroller) : null
+    }
+    const scroller = morphWidth ? null : state.scroller
     const running = node.getAnimations().filter(animation => animation.id === 'bt-morph')
+    // When mid-morph, the live animation still holds `node`'s height, so `scroller.scrollTop`
+    // is unclamped; otherwise read the cached pre-mutation offset without forcing a flush.
+    const savedTop = scroller
+      ? (running.length > 0 ? (scroller.scrollTop ?? 0) : (scrollTrackers.get(scroller)?.top ?? null))
+      : null
     const fromH = running.length ? node.offsetHeight : state.height
     const fromW = running.length ? node.offsetWidth : state.width
     for (const animation of running) animation.cancel()
     delete node.dataset.morph
     const toH = node.offsetHeight
     const toW = node.offsetWidth
-    Object.assign(state, { key, height: toH, width: toW })
     const dh = fromH !== null && Math.abs(fromH - toH) >= 1
     const dw = morphWidth && fromW !== null && Math.abs(fromW - toW) >= 1
+    const shrunkMax = dh && toH < fromH && scroller
+      ? Math.max(0, (scroller.scrollHeight ?? 0) - (scroller.clientHeight ?? 0))
+      : null
+    Object.assign(state, { key, height: toH, width: toW })
     if ((!dh && !dw) || reducedEffects()) return
     const start = {}
     const end = {}
@@ -423,10 +558,20 @@ export function useMorph(box, key, { width: morphWidth = false, curve = SPRING_S
     if (dw) { start.width = `${fromW}px`; end.width = `${toW}px` }
     node.dataset.morph = ''
     const animation = node.animate([start, end], { duration: curve.duration, easing: curve.easing, id: 'bt-morph' })
+    if (dh && toH < fromH && savedTop !== null) restoreClampedScrollTop(scroller, savedTop, shrunkMax)
     animation.onfinish = () => { delete node.dataset.morph }
     animation.oncancel = () => { if (!node.getAnimations().some(other => other.id === 'bt-morph' && other !== animation)) delete node.dataset.morph }
   })
-  useEffect(() => () => last.current.observer?.disconnect(), [])
+  useEffect(() => () => {
+    const state = last.current
+    state.observer?.disconnect()
+    state.releaseScroll?.()
+    state.observer = null
+    state.releaseScroll = null
+    state.scroller = null
+    state.scrollerChecked = false
+    state.node = null
+  }, [])
 }
 
 // The last truthy `value` for `ms` after it turns falsy, so a closing layer can play its
@@ -441,10 +586,52 @@ export function useLinger(value, ms) {
   return [value || kept, !value && Boolean(kept)]
 }
 
+// Marks a scrollable container with `data-scrolling` only while it is actively scrolling,
+// then clears the attribute after `delayMs` of rest so custom scrollbars auto-hide
+// cleanly across platforms without triggering React re-renders.
+export function useAutoHideScrollbar(delayMs = 900) {
+  const stateRef = useRef({ node: null, top: 0, left: 0, timer: 0 })
+  useEffect(() => () => {
+    const state = stateRef.current
+    clearTimeout(state.timer)
+    state.timer = 0
+    if (state.node?.dataset) delete state.node.dataset.scrolling
+    state.node = null
+  }, [])
+  return useCallback((event) => {
+    const el = event?.currentTarget
+    if (!el || !el.dataset) return
+    const state = stateRef.current
+    const top = el.scrollTop || 0
+    const left = el.scrollLeft || 0
+    const overflows = (el.scrollHeight || 0) > (el.clientHeight || 0) || (el.scrollWidth || 0) > (el.clientWidth || 0)
+    if (state.node !== el) {
+      clearTimeout(state.timer)
+      state.timer = 0
+      if (state.node?.dataset) delete state.node.dataset.scrolling
+      state.node = el
+      state.top = top
+      state.left = left
+      if (!overflows || (top === 0 && left === 0)) return
+    } else {
+      if (top === state.top && left === state.left) return
+      state.top = top
+      state.left = left
+      if (!overflows) return
+    }
+    el.dataset.scrolling = ''
+    clearTimeout(state.timer)
+    state.timer = setTimeout(() => {
+      state.timer = 0
+      if (state.node === el && el.dataset) delete el.dataset.scrolling
+    }, delayMs)
+  }, [delayMs])
+}
+
 // Moves keyboard focus through enabled menu items on ArrowDown, ArrowUp, Home and End.
 export function stepMenuFocus(menu, event, trigger) {
   if (!menu || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return false
-  const items = Array.from(menu.querySelectorAll('button[role^="menuitem"]:not(:disabled)'))
+  const items = Array.from(menu.querySelectorAll('button[role^="menuitem"]:not(:disabled), a[role^="menuitem"]:not([aria-disabled="true"]), button[role="switch"]:not(:disabled)'))
   if (items.length === 0) return false
   const target = document.activeElement
   const current = items.indexOf(target)

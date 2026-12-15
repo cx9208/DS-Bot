@@ -780,7 +780,7 @@ export function installEmployee(rt, { connections, handleOf, inboxOf, saveInbox,
   const workFolderOf = botId => rt.workDirOf?.({ botId }) ?? rt.teamFolder?.() ?? resolve(rt.defaultTeamFolder?.() ?? rt.home)
   // read_browser stays the last team tool, as the browser module expects.
   const addTool = (def) => {
-    rt.teamTools ??= []
+    if (rt.teamTools === undefined) return
     const at = rt.teamTools.findIndex(tool => tool.name === 'read_browser')
     if (at === -1) rt.teamTools.push(def)
     else rt.teamTools.splice(at, 0, def)
@@ -930,7 +930,7 @@ export function installEmployee(rt, { connections, handleOf, inboxOf, saveInbox,
     void tail.then(() => { if (outbox.get(key) === tail) outbox.delete(key) })
     return run
   }
-  const wait = ms => new Promise(done => { const timer = setTimeout(done, ms); timer.unref?.() })
+  const wait = ms => new Promise(done => setTimeout(done, ms))
   // A pause before a message as long as typing it takes, about nine characters a
   // second, kept between 0.7 and 4.5 seconds and varied a little.
   const typingPause = (text) => {
@@ -1154,12 +1154,7 @@ Examples, for the format only (never claim facts from them). Bad: "我核了一�
     },
   }))
 
-  const FEISHU_TOOLS = new Set(['feishu_list_chats', 'feishu_read_chat', 'feishu_send_message', 'feishu_send_file', 'feishu_acknowledge', 'feishu_download'])
-  const offeredBefore = rt.toolOffered
-  rt.toolOffered = (name, botId) => {
-    if (FEISHU_TOOLS.has(name)) return Object.values(connections()).some(conn => isEmployee(conn) && conn.botId === botId)
-    return offeredBefore?.(name, botId) ?? true
-  }
+  rt.isFeishuEmployee = botId => Object.values(connections()).some(conn => isEmployee(conn) && conn.botId === botId)
 
   // A question card waits in DS Bot until someone opens it there, and the whole chat
   // waits with it. A digital employee's people are on Feishu, so it asks them there:

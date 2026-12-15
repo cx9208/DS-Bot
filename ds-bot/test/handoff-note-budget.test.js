@@ -183,7 +183,7 @@ test('the note is DS Bot\'s own request and carries the work record of the part'
   assert.equal(run.bot.sessionId, 's2')
   assert.match(run.packageText, /own-run/)
   // DS Bot's own request, not the backend's compaction, which a context proxy may refuse.
-  assert.equal(run.requests[0].purpose, 'ds-bot-context')
+  assert.equal(run.requests[0].purpose, 'handoff')
   // Request listeners treat the note as the conversation (images read as text, for one),
   // so it stays a prefix of the conversation's own requests and is served from cache.
   assert.equal(run.requests[0].own, false)

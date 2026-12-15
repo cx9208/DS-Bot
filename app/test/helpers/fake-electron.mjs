@@ -57,11 +57,16 @@ export const state = {
   packaged: false,
   // No page of the browser comes through.
   rejectLoads: false,
+  holdLoads: false,
   // The cookies of the browser: the Host's address keeps one after the launch URL was used.
   cookies: [],
   paths: {},
   switches: new Map(),
   safeStorageCalls: [],
+  proxyConfigs: [],
+  // The same proxy configurations, by partition ('default' for the default session).
+  partitionProxies: new Map(),
+  resolvedProxy: 'DIRECT',
   dock: { setIcon: () => {} },
 }
 
@@ -124,16 +129,26 @@ export class FakeWindow extends EventEmitter {
   moveAbove() {}
   getMediaSourceId() { return 'window:1:0' }
   flashFrame() {}
+  hold() {
+    return new Promise((_resolve, reject) => {
+      this.webContents.once('render-process-gone', () => { reject(Object.assign(new Error('ERR_ABORTED (-3)'), { code: 'ERR_ABORTED', errno: -3 })) })
+    })
+  }
   async loadURL(url) {
     this.url = url
+    this.webContents.mainFrame.url = url
     this.loaded.push(url)
     if (state.rejectLoads || this.rejectLoads) throw new Error(`the page ${url} did not load`)
+    // 'request': the load stalls before the Host answers, so no cookie comes of it.
+    if (state.holdLoads === 'request') await this.hold()
     // The Host trades the token of the launch URL for a cookie of the browser's session.
     try {
       const parsed = new URL(url)
       const token = parsed.searchParams.get('token')
       if (token !== null) state.cookies.push({ name: 'dsh-auth', value: token, domain: parsed.hostname, path: '/' })
     } catch { /* a page without an address of its own */ }
+    // A page that hangs on its first load: the load ends only when its renderer goes.
+    if (state.holdLoads === true) await this.hold()
     // The window is on the screen once its first page is there.
     if (!this.ready) {
       this.ready = true
@@ -173,6 +188,7 @@ class FakeWebContents extends EventEmitter {
     this.isDestroyed = () => this.win.destroyed
     this.getURL = () => this.win.url
     this.isLoading = () => false
+    this.isLoadingMainFrame = () => false
     this.getTitle = () => 'DS Bot'
     this.sent = []
     this.send = (...args) => {
@@ -185,6 +201,18 @@ class FakeWebContents extends EventEmitter {
     this.loadURL = async url => { await this.win.loadURL(url) }
     this.reloads = 0
     this.reload = () => { this.reloads += 1 }
+    this.osPid = 0
+    this.getOSProcessId = () => this.osPid
+    this.crashed = false
+    this.isCrashed = () => this.crashed
+    this.forcedCrashes = 0
+    this.forcefullyCrashRenderer = () => {
+      this.forcedCrashes += 1
+      this.crashed = true
+      setImmediate(() => { this.emit('render-process-gone', {}, { reason: 'killed', exitCode: 1 }) })
+    }
+    this.drags = []
+    this.startDrag = (item) => { this.drags.push(item) }
   }
 }
 
@@ -211,13 +239,25 @@ class FakeApp extends EventEmitter {
     this.exit = (code) => { state.exits.push(code); this.emit('exit', code) }
     this.quit = () => {
       state.quits += 1
-      let prevented = false
-      this.emit('before-quit', { preventDefault: () => { prevented = true } })
-      state.quitPrevented = prevented
-      if (prevented) return
-      this.emit('will-quit')
+      const beforeQuitEvent = {
+        defaultPrevented: false,
+        preventDefault() { this.defaultPrevented = true },
+      }
+      this.emit('before-quit', beforeQuitEvent)
+      state.quitPrevented = beforeQuitEvent.defaultPrevented
+      if (beforeQuitEvent.defaultPrevented) return
+      const willQuitEvent = {
+        defaultPrevented: false,
+        preventDefault() { this.defaultPrevented = true },
+      }
+      this.emit('will-quit', willQuitEvent)
+      if (willQuitEvent.defaultPrevented) {
+        state.quitPrevented = true
+        return
+      }
       // The windows go with the app, and their timers with them.
       for (const win of state.windows) if (!win.destroyed) win.destroy()
+      this.emit('quit', { defaultPrevented: false, preventDefault() {} }, 0)
     }
     this.show = () => { state.appShown = (state.appShown ?? 0) + 1 }
     this.hide = () => { state.appHidden = (state.appHidden ?? 0) + 1 }
@@ -237,6 +277,11 @@ export const WebContentsView = class {
   constructor(options) { this.options = options; this.webContents = new FakeWebContents({ destroyed: false, url: '' }) }
   setBounds() {}
   setVisible() {}
+}
+
+// Crashpad's options; the minidumps would go into app.getPath('crashDumps').
+export const crashReporter = {
+  start: (options) => { state.crashReporter = options },
 }
 
 export const Menu = {
@@ -263,8 +308,16 @@ export const nativeImage = {
     isEmpty: () => false,
     getSize: () => ({ width: 32, height: 32 }),
     toPNG: () => Buffer.alloc(8),
+    resize() { return this },
     addRepresentation() {},
     setTemplateImage() {},
+  }),
+  createFromBuffer: (buf) => ({
+    empty: !buf || buf.length === 0,
+    isEmpty: () => !buf || buf.length === 0,
+    getSize: () => ({ width: 32, height: 32 }),
+    toPNG: () => Buffer.isBuffer(buf) ? buf : Buffer.alloc(8),
+    resize() { return this },
   }),
 }
 
@@ -295,7 +348,18 @@ export const Notification = class extends EventEmitter {
   close() { this.closed = true; this.emit('close') }
 }
 
-export const clipboard = { writeText: () => {} }
+export class ClipboardItem {
+  constructor(items = {}) {
+    this.items = items
+    this.types = Object.keys(items)
+  }
+  async getType(type) { return this.items[type] }
+}
+
+export const clipboard = {
+  writeText: async () => {},
+  write: async (items) => { state.clipboardItems = items },
+}
 
 export const powerMonitor = new EventEmitter()
 
@@ -308,9 +372,23 @@ const cookieJar = {
   },
 }
 
+const makeSession = (partition = 'default') => Object.assign(new EventEmitter(), {
+  cookies: cookieJar,
+  resolveProxy: async (url) => (typeof state.resolvedProxy === 'function' ? state.resolvedProxy(url) : (state.resolvedProxy ?? 'DIRECT')),
+  setProxy: async (config) => {
+    state.proxyConfigs.push(config)
+    if (!state.partitionProxies.has(partition)) state.partitionProxies.set(partition, [])
+    state.partitionProxies.get(partition).push(config)
+  },
+  closeAllConnections: async () => {
+    state.closedConnections ??= new Map()
+    state.closedConnections.set(partition, (state.closedConnections.get(partition) ?? 0) + 1)
+  },
+})
+
 export const session = {
-  defaultSession: Object.assign(new EventEmitter(), { cookies: cookieJar }),
-  fromPartition: () => Object.assign(new EventEmitter(), { cookies: cookieJar }),
+  defaultSession: makeSession(),
+  fromPartition: partition => makeSession(partition),
 }
 
 export const ipcMain = {

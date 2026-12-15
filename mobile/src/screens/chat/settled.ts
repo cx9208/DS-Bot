@@ -1,4 +1,6 @@
 import { t } from '../../ui/i18n.ts'
+import { viewAnswerText } from '../../../../ds-bot/src/deep-view/core-lite.js'
+import type { ChatItem } from './items.tsx'
 
 export interface SettledQuestionData {
   id?: string
@@ -55,6 +57,27 @@ export function settledQuestionPicks(
   ]
 }
 
+export type SettledViewAnswer = NonNullable<ChatItem['answers']>[number]
+
+export function settledViewValues(answer: SettledViewAnswer | undefined, nodeId: unknown) {
+  return typeof nodeId === 'string' && answer?.action === nodeId ? answer.values : undefined
+}
+
+export function settledFormFieldValue(fields: Record<string, string>, id: string): string {
+  return Object.hasOwn(fields, id) ? fields[id] : ''
+}
+
+export function settledViewReplies(item: Pick<ChatItem, 'views' | 'answers'>) {
+  return (item.views ?? []).map((entry, index) => {
+    const answer = item.answers?.find(candidate => candidate.id === entry.id) ?? item.answers?.[index]
+    return {
+      ...entry,
+      detail: answer !== undefined && entry.view !== undefined ? viewAnswerText(entry.view, answer as never) : '',
+      answer,
+    }
+  })
+}
+
 export function handoffTitleOf(reason?: string): string {
   switch (reason) {
     case 'sign-in': return t('Sign-in needed')
@@ -70,7 +93,7 @@ export function roundEventText(name: string, event: string | undefined, text?: s
     failed: () => t('{name} could not answer: {reason}', { name, reason: text ?? code ?? '' }),
     lookup: () => (text ? t('{name} looked up its own chat for “{text}”', { name, text }) : t('{name} looked up its own chat', { name })),
     missed: () => t("{name} didn't answer in time", { name }),
-    'admin-passed': () => t('{name} did not answer or call anyone; call a member with @Name', { name }),
+    'admin-passed': () => t('{name} did not answer or delegate to anyone. The user can address a member with @Name.', { name }),
     resumed: () => t('{name} was cut off by a restart and picked its work back up', { name }),
     cut: () => t('{name} was cut off by a restart again and stopped', { name }),
     approval: () => t('{name} paused for your approval', { name }),
