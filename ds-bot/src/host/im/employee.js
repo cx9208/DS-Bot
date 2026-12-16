@@ -95,7 +95,9 @@ export const wordCount = (text) => {
 // reminds it that every further message costs them attention.
 const STREAK_NOTE_AT = 3
 // Kept at the end of the context, where a long conversation does not bury it.
-const STYLE_NOTE = 'On Feishu, lead with the answer or what they must do, in a sentence or two, like a colleague and not a report, with no "xx：" lead-ins; mark a break with ||| to send it as two messages; leave out how you got there and your work with other Bots; before you send, check that it makes sense to them with only what the chat shows, and add the few words that say what it is about when it would not.'
+const ENDING_NOTE = 'Leave off the final period (。 or .) on each Feishu message, including both parts of a split reply.'
+const STYLE_NOTE = `On Feishu, lead with the answer or what they must do, in a sentence or two, like a colleague and not a report, with no "xx：" lead-ins; mark a break with ||| to send it as two messages; leave out how you got there and your work with other Bots; before you send, check that it makes sense to them with only what the chat shows, and add the few words that say what it is about when it would not. ${ENDING_NOTE}`
+const GROUP_RESPONSE = 'Check who each message @mentions and who needs to act. A quote can trigger a notice even when they are talking to someone else. If they need nothing from you, skip both the reply and the reaction. For requests meant for you, answer now with feishu_send_message or acknowledge with feishu_acknowledge and follow up later.'
 // Feishu's "Get" reaction, shown as 了解.
 const ACK_EMOJI = 'Get'
 // A request with no message, file or reaction from the Bot this long after it came in
@@ -235,13 +237,13 @@ export function installEmployee(rt, { connections, handleOf, inboxOf, saveInbox,
     const what = kind === 'direct'
       ? `${whoOf(triggers)} sent you a direct message on Feishu`
       : triggers.every(entry => entry.how === 'thread')
-        ? `${whoOf(triggers)} replied to you in a thread of the Feishu group "${title}"`
+        ? `${whoOf(triggers)} replied in a thread of the Feishu group "${title}"`
         : `${whoOf(triggers)} mentioned you in the Feishu group "${title}"`
     const where = kind === 'direct' || !latest ? '' : `; their message #${latest}, which feishu_read_chat with around shows in its thread`
     return [
       `[Feishu] ${what} (chat ${chatKey}; ${unread} unread${where}).`,
       'Read the chat with feishu_read_chat before you answer, and answer with feishu_send_message if an answer is needed. What you write here stays in DS Bot and does not reach Feishu.',
-      'Respond on Feishu right after you read it, also when you are busy: answer it if you can; if you cannot answer right away, acknowledge it with feishu_acknowledge or one short line, and come back with the answer later.',
+      kind === 'group' ? GROUP_RESPONSE : 'Respond on Feishu right after you read it, also when you are busy: answer it if you can; if you cannot answer right away, acknowledge it with feishu_acknowledge or one short line, and come back with the answer later.',
       'To ask anyone something, ask them on Feishu with feishu_send_message, not with ask_user.',
       STYLE_NOTE,
     ].join('\n')
@@ -250,7 +252,7 @@ export function installEmployee(rt, { connections, handleOf, inboxOf, saveInbox,
     `[Feishu] ${whoOf(triggers)} wrote again in chat ${chatKey} while you were on it (${unread} unread). Read it with feishu_read_chat before you go on.`
   const busyNotice = entry => [
     notice(entry).split('\n')[0].replace(/\.$/, ' while you are working on something else.'),
-    'Read it with feishu_read_chat now and respond before you go back to your work: answer it if it is quick; if not, acknowledge it with feishu_acknowledge or one short line, finish what you are doing, then come back with the answer.',
+    entry.kind === 'group' ? `Read it with feishu_read_chat now. ${GROUP_RESPONSE}` : 'Read it with feishu_read_chat now and respond before you go back to your work: answer it if it is quick; if not, acknowledge it with feishu_acknowledge or one short line, finish what you are doing, then come back with the answer.',
     STYLE_NOTE,
   ].join('\n')
 
@@ -451,7 +453,10 @@ export function installEmployee(rt, { connections, handleOf, inboxOf, saveInbox,
     const conn = held === undefined ? undefined : fresh(held.connId)
     if (conn === undefined || rt.botOf(conn.botId) === undefined) return
     const ids = held.triggers.map(entry => `#${entry.messageId}`).join(', ')
-    const text = [
+    const text = held.kind === 'group' ? [
+      `[Feishu] ${whoOf(held.triggers)} wrote in group ${held.chatKey} over ${waitedFor(after)} ago (${ids}).`,
+      `If you have not checked these messages yet, read them with feishu_read_chat. ${GROUP_RESPONSE}`,
+    ].join('\n') : [
       `[Feishu] ${whoOf(held.triggers)} has waited over ${waitedFor(after)} in chat ${held.chatKey} with no response from you (${ids}).`,
       `Respond now, before you go on: at least put a 了解 reaction on #${held.triggers.at(-1).messageId} with feishu_acknowledge, so they know you got it; answer with feishu_send_message instead if you can answer right away.`,
     ].join('\n')
@@ -696,9 +701,10 @@ export function installEmployee(rt, { connections, handleOf, inboxOf, saveInbox,
   // ------------------------------------------------------------------ reading
   // A Bot deep in other work tends to read a request and carry on with its own task,
   // leaving the person with no sign it was seen: the read itself asks for one.
-  const respondNote = (triggers) => {
+  const respondNote = (kind, triggers) => {
     const who = whoOf(triggers)
     const ids = triggers.map(entry => `#${entry.messageId}`).join(', ')
+    if (kind === 'group') return `${who} wrote in the group (${ids}). ${GROUP_RESPONSE}`
     return `${who} is waiting for you (${ids}). Respond before you go back to anything else: answer with feishu_send_message if you can; if you cannot answer right away, because it takes longer or you are busy, at least acknowledge it with feishu_acknowledge or send one short line saying you got it, then come back with the answer. Never leave them without a response.`
   }
   const bodyOf = (item, me) => {
@@ -914,7 +920,7 @@ export function installEmployee(rt, { connections, handleOf, inboxOf, saveInbox,
       }
       const scope = around !== '' ? `, #${around} in context` : ''
       const head = `Feishu ${title ? `"${title}"` : 'chat'} (chat ${chatKey})${scope}, ${lines.length} message${lines.length === 1 ? '' : 's'}, oldest first:`
-      const tail = (page?.more && page.pageToken ? `\nOlder messages exist: feishu_read_chat with before "${page.pageToken}".` : '') + (nameless.length > 0 ? `\n${namelessNote(conn, nameless)}` : '') + (waiting.length > 0 ? `\n${respondNote(waiting)}` : '')
+      const tail = (page?.more && page.pageToken ? `\nOlder messages exist: feishu_read_chat with before "${page.pageToken}".` : '') + (nameless.length > 0 ? `\n${namelessNote(conn, nameless)}` : '') + (waiting.length > 0 ? `\n${respondNote(inbox[chatKey].kind, waiting)}` : '')
       return lines.length === 0 ? `No messages in chat ${chatKey}.` : `${head}\n${GUARD}\n${lines.join('\n')}${tail}`
     },
   }))
@@ -954,8 +960,9 @@ Sound like a colleague, not a report. This holds for every acknowledgement, answ
 - At most one sentence-final particle in a sentence, and none in figures, results or conclusions: "吧" only on a suggestion ("那先这样吧"), "的" on an evaluation ("这个挺麻烦的"), "哈" or "啦" now and then in an acknowledgement.
 - When you got something wrong, say so plainly and give the fix ("对，是我写混了，改好了"); no "批评接受".
 - Write the way they write in this chat: short and casual when they are, formal when they are.
+- ${ENDING_NOTE}
 
-Examples, for the format only (never claim facts from them). Bad: "我核了一遍数字：356÷447=79.64%，和明细一致，BAS 一开始用的旧口径，我让它改了三次，压缩包里 1 个 xlsx、113 行、25 列。" Good: "周报和整改明细都发你了，可以直接用|||IPS 那条要不要排进本周，你定一下。" Bad acknowledgement: "好的，接口都写完整 URL，总览加一张本周工作量表，各源处理量列清楚，取不到写未统计" Good: "好，这就改"`,
+Examples, for the format only (never claim facts from them). Bad: "我核了一遍数字：356÷447=79.64%，和明细一致，BAS 一开始用的旧口径，我让它改了三次，压缩包里 1 个 xlsx、113 行、25 列。" Good: "周报和整改明细都发你了，可以直接用|||IPS 那条要不要排进本周，你定一下" Bad acknowledgement: "好的，接口都写完整 URL，总览加一张本周工作量表，各源处理量列清楚，取不到写未统计" Good: "好，这就改"`,
     parameters: {
       chat: { type: 'string', required: true, description: 'The chat id (oc_…), or a person\'s open id (ou_…) to message them directly' },
       purpose: { type: 'string', required: true, enum: Object.keys(PURPOSES), description: `Why this message goes out: ${Object.entries(PURPOSES).map(([name, what]) => `${name}: ${what}`).join('; ')}` },

@@ -257,14 +257,19 @@ test('feishu_send_file sends a file from the work folder and keeps DSH data in',
   assert.equal(s.fake.files.length, 1, 'nothing else left the computer')
 })
 
-test('the Feishu tools are offered to the employee Bot only, and refuse anyone else', async (t) => {
+test('only the employee Bot gets the Feishu reply rules and tools', async (t) => {
   const s = await start()
   t.after(s.stop)
+  const identity = id => s.ctx.sections.get('bot-identity').text({ agent: { id } })
+  assert.match(identity('a'), /quotes your message.*who they @mention.*stay silent.*without a fresh @you/)
+  assert.match(identity('a'), /Leave off the final period \(。 or \.\) on each message/)
+  assert.doesNotMatch(identity('b'), /Feishu digital employee/)
   assert.equal(s.rt.toolOffered('feishu_read_chat', 'a'), true)
   assert.equal(s.rt.toolOffered('feishu_read_chat', 'b'), false)
   assert.equal(s.rt.toolOffered('read_own_chat', 'b'), true)
   assert.match(await s.tool('feishu_send_message')({ purpose: 'answer', chat: 'oc_g1', text: 'x' }, 'b'), /not a Feishu digital employee/)
   await s.rt.imEndpoint('im-update', { id: s.conn().id, mode: 'channel' })
+  assert.doesNotMatch(identity('a'), /Feishu digital employee/)
   assert.equal(s.rt.toolOffered('feishu_read_chat', 'a'), false)
   assert.equal(s.rt.imView().connections[0].mode, 'channel')
 })
@@ -356,6 +361,7 @@ test('a message from another chat while the Bot works joins the turn, and is not
   assert.match(steered[0].content[0].text, /李四 sent you a direct message on Feishu \(chat oc_dm_li; 1 unread\) while you are working on something else/)
   assert.match(steered[0].content[0].text, /respond before you go back to your work/)
   assert.match(steered[1].content[0].text, /mentioned you in the Feishu group/)
+  assert.match(steered[1].content[0].text, /skip both the reply and the reaction/)
   // The Bot reads the group but not the direct chat: the direct chat gets a notice when the turn ends.
   await s.tool('feishu_read_chat')({ chat: 'oc_g1' })
   s.emitEvent('a', 'turn/end', {})
@@ -365,15 +371,41 @@ test('a message from another chat while the Bot works joins the turn, and is not
   assert.match(s.prompts[0].content[0].text, /chat oc_dm_li/)
 })
 
-test('a read of a chat where someone waits asks for a response first, even a reaction', async (t) => {
+test('reading a direct request asks for a response first, even a reaction', async (t) => {
   const s = await start()
   t.after(s.stop)
-  await s.say(msg({ chat: group, mentioned: true, text: '帮我查个东西' }))
-  const read = await s.tool('feishu_read_chat')({ chat: 'oc_g1' })
+  const request = msg({ text: '帮我查个东西' })
+  s.fake.history.oc_dm_zhang = [{
+    message_id: request.messageId, msg_type: 'text', create_time: String(Date.now()),
+    sender: { id: request.sender.id, sender_type: 'user' }, body: { content: JSON.stringify({ text: request.text }) },
+  }]
+  await s.say(request)
+  const read = await s.tool('feishu_read_chat')({ chat: 'oc_dm_zhang' })
   assert.match(read, /张三 is waiting for you \(#om_in_/)
   assert.match(read, /at least acknowledge it with feishu_acknowledge or send one short line/)
-  const again = await s.tool('feishu_read_chat')({ chat: 'oc_g1' })
+  const again = await s.tool('feishu_read_chat')({ chat: 'oc_dm_zhang' })
   assert.doesNotMatch(again, /waiting for you/, 'nobody waits once the chat was read')
+})
+
+test('a group quote addressed to a colleague can stay unanswered even after a reminder', async (t) => {
+  const s = await start({ ...QUICK, ackReminderMs: 80 })
+  t.after(s.stop)
+  await s.tool('feishu_send_message')({ purpose: 'result', chat: 'oc_g1', text: '周报发群里了' })
+  const quote = { ...msg({ chat: group, text: '@李四 你来核一下数字' }), parentId: 'om_sent' }
+  s.fake.history.oc_g1.unshift({
+    message_id: quote.messageId, parent_id: quote.parentId, msg_type: 'text', create_time: String(Date.now()),
+    sender: { id: quote.sender.id, sender_type: 'user' }, body: { content: JSON.stringify({ text: '@_user_1 你来核一下数字' }) },
+    mentions: [{ key: '@_user_1', id: 'ou_li', name: '李四' }],
+  })
+  await s.say(quote)
+  const read = await s.tool('feishu_read_chat')({ chat: 'oc_g1' })
+  assert.match(read, /@李四 你来核一下数字/)
+  await delay(100)
+  assert.equal(s.prompts.length, 2)
+  for (const text of [s.prompts[0].content[0].text, read, s.prompts[1].content[0].text]) {
+    assert.match(text, /who each message @mentions.*skip both the reply and the reaction/)
+    assert.doesNotMatch(text, /Never leave them without a response|at least put a 了解 reaction/)
+  }
 })
 
 test('a request left without a response for a while gets one reminder to at least react', async (t) => {
@@ -576,7 +608,7 @@ test('a reply to the Bot, or in a thread it was asked in, reaches it without an 
   // The thread goes on without an @mention.
   await s.say({ ...msg({ chat: group, from: 'ou_li', text: '补充一下，周五前要' }), rootId: 'om_ask', parentId: 'om_ask' })
   assert.equal(s.prompts.length, 2)
-  assert.match(s.prompts[1].content[0].text, /李四 replied to you in a thread of the Feishu group "产品周会"/)
+  assert.match(s.prompts[1].content[0].text, /李四 replied in a thread of the Feishu group "产品周会"/)
   await s.tool('feishu_read_chat')({ chat: 'oc_g1' })
   // A reply to what the Bot sent counts too.
   await s.tool('feishu_send_message')({ purpose: 'answer', chat: 'oc_g1', text: '好的，周四给你', reply_to: 'om_ask' })
@@ -766,6 +798,7 @@ test('the send tool tells the Bot to sound like a colleague, not a report', asyn
     /"吧" only on a suggestion \("那先这样吧"\), "的" on an evaluation \("这个挺麻烦的"\)/,
     /When you got something wrong, say so plainly and give the fix .*no "批评接受"/,
     /Write the way they write in this chat: short and casual when they are, formal when they are\./,
+    /Leave off the final period \(。 or \.\) on each Feishu message, including both parts of a split reply/,
     /Never send a test or placeholder message; when you are not sure of a chat id, find it with feishu_list_chats\./,
     /Bad acknowledgement: .* Good: "好，这就改"/,
   ]) assert.match(text, rule)
