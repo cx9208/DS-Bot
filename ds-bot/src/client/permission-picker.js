@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { CheckIcon } from './icons.js'
 import { Caret, useAnchoredMenu } from './model-menu.js'
 import { t } from './i18n.js'
+import { Dialog } from './ui/dialog.js'
 
 const LABELS = {
   'read-only': 'Read only',
@@ -47,12 +48,23 @@ export function orderedPermissionOptions(options = []) {
   return { safe, danger }
 }
 
+export function BotPermissionPicker({ bot, roster, actions, run }) {
+  const catalog = roster.permissions
+  // The current Session can differ from the displayed default until the first explicit pick.
+  return h(PermissionPicker, {
+    key: bot.id, catalog, wide: true, disabled: Boolean(roster.readOnly),
+    saved: bot.permission ?? catalog.defaultPreset, repick: bot.permission === undefined,
+    onPick: permission => run(actions.updateBot(bot.id, { permission })),
+  })
+}
+
 // The presets DeepSeek Harness offers, as an anchored menu picker matching Model and
 // Working folder. A pick shows at once and holds until the saved value catches up, or
 // falls back when `onPick` resolves false. `repick` lets the shown preset be picked again.
 export function PermissionPicker({ catalog, saved, onPick, repick = false, wide = false, disabled = false }) {
   const { isOpen, shownPlace, leaving, button, menu, open, close } = useAnchoredMenu(wide ? 260 : 240)
   const [pending, setPending] = useState(null)
+  const [confirming, setConfirming] = useState(null)
   // One save runs at a time. A pick made while one is in flight waits as `latest`
   // (newer ones overwrite it), so a request that settles cannot clear or reorder a
   // pick made after it; two saves never land out of order on the server.
@@ -61,7 +73,11 @@ export function PermissionPicker({ catalog, saved, onPick, repick = false, wide 
     const flying = flight.current.value
     if (pending === saved && (flying === undefined || flying === pending)) setPending(null)
   }, [pending, saved])
-  useEffect(() => { if (disabled && isOpen) close() }, [disabled, isOpen])
+  useEffect(() => {
+    if (!disabled) return
+    if (isOpen) close()
+    setConfirming(null)
+  }, [disabled, isOpen])
   const send = (value) => {
     flight.current.value = value
     void Promise.resolve(onPick(value)).then(done => done !== false, () => false).then((ok) => {
@@ -75,11 +91,15 @@ export function PermissionPicker({ catalog, saved, onPick, repick = false, wide 
   const current = pending ?? saved
   const currentLabel = presetName(current, catalog)
   const currentDanger = presetDanger(current)
-  const pick = (value) => {
+  const pick = (value, confirmed = false) => {
     if (disabled) return
     close()
     button.current?.focus?.({ preventScroll: true })
     if (value === current && !repick) return
+    if (presetDanger(value) && !confirmed) {
+      setConfirming(value)
+      return
+    }
     setPending(value)
     if (flight.current.value !== undefined) { flight.current.latest = value; return }
     send(value)
@@ -112,7 +132,18 @@ export function PermissionPicker({ catalog, saved, onPick, repick = false, wide 
     h('span', { className: 'bt-model-tick', 'aria-hidden': true }, selected ? h(CheckIcon) : null))
   }
   const portalTarget = typeof document === 'undefined' ? null : document.body
+  const cancel = () => setConfirming(null)
   return h(Fragment, null,
+    confirming && !disabled ? h(Dialog, {
+      portal: true, size: 'sm', layer: 'ALERT', onClose: cancel,
+      title: t('Switch to Full access?'), label: t('Switch to Full access?'),
+      footer: h(Fragment, null,
+        h('button', { type: 'button', className: 'bt-soft', onClick: cancel }, t('Cancel')),
+        h('button', {
+          type: 'button', className: 'bt-soft bt-danger-btn',
+          onClick: () => { setConfirming(null); pick(confirming, true) },
+        }, t('Full access'))),
+    }, h('div', { className: 'bt-perm-warning' }, t('Full access lets the agent run commands and edit files outside this workspace without asking.'))) : null,
     h('button', {
       ref: button,
       type: 'button',
@@ -149,6 +180,7 @@ export function PermissionPicker({ catalog, saved, onPick, repick = false, wide 
 }
 
 export const PERMISSION_CSS = `
+.bt-perm-warning{padding:12px 16px 0;font-size:13px;line-height:1.5;color:var(--bt-ink-2)}
 .bt-drawer-permission .bt-model-trigger[data-wide]{width:100%;max-width:100%}
 .bt-perm-trigger{gap:8px}
 .bt-perm-lead{flex:none;display:inline-flex;align-items:center;justify-content:center;color:var(--bt-ink-2);transition:color .12s ease}

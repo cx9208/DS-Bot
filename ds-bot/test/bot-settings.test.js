@@ -273,12 +273,30 @@ test('the settings form shows a Connectors card with one switch per ready connec
   assert.equal(empty.type(empty.props), null)
 })
 
+test('Bot settings save the selected permission on this Bot and respect a read-only roster', () => {
+  const changes = []
+  const actions = { updateBot: (id, patch) => changes.push([id, patch.permission]) }
+  const permissions = { defaultPreset: 'workspace-write', options: [{ value: 'workspace-write' }, { value: 'danger-full-access' }] }
+  const roster = { mainBotIds: [], rooms: [], models: [], permissions }
+  const picker = (drawer, readOnly) => {
+    const tree = walk(BotSettingsForm({ bot, roster: { ...roster, readOnly }, drawer, actions, run: value => value }))
+    const row = named(tree, 'BotPermissionPicker')
+    return row.type(row.props).props
+  }
+  const editable = picker(false, false)
+  assert.equal(editable.saved, 'workspace-write')
+  assert.equal(editable.repick, true)
+  editable.onPick('danger-full-access')
+  assert.deepEqual(changes, [['b', 'danger-full-access']])
+  assert.equal(picker(true, true).disabled, true)
+})
+
 test('a read-only roster disables the connector switches', () => {
   const calls = []
   const actions = { connectorSet: (id, patch) => calls.push([id, patch]), updateBot: () => {} }
   const roster = { readOnly: true, mainBotIds: [], mainBotId: null, rooms: [], models: [], memory: false, connectors: { connectors: [{ id: 'gh', name: 'GitHub', state: 'ready' }] } }
   const tree = walk(BotSettingsForm({ bot, roster, actions, run: fn => fn }))
-  assert.equal(named(tree, 'PermissionPicker'), undefined, 'the form leaves permissions to the drawer')
+  assert.equal(named(tree, 'BotPermissionPicker'), undefined, 'the host has no permission catalog')
   const card = named(tree, 'BotConnectors')
   const row = walk(card.type(card.props)).find(node => node.props?.label === 'GitHub')
   assert.equal(row.props.disabled, true)

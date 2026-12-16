@@ -16,7 +16,7 @@ import { ScheduleSummary } from './schedules.js'
 import { useGlide, useMorph } from './motion.js'
 import { MemberApprovals, MemberState, StopMemberWork, StopRoomWork, useMemberWork, workState } from './member-status.js'
 import { canSetGoal, goalView, hasGoalAdmin } from './goal-model.js'
-import { PermissionPicker, presetDanger, presetName } from './permission-picker.js'
+import { BotPermissionPicker, presetDanger, presetName } from './permission-picker.js'
 import { TaskBoard } from './task-board.js'
 import { GroupDelegations } from './group-delegations.js'
 import { BotConnectors } from './connectors.js'
@@ -36,8 +36,7 @@ function PermissionRow({ bot, roster, actions, run }) {
   if (!catalog?.options?.length) return null
   return h('div', { className: 'bt-drawer-permission' },
     h('div', { className: 'bt-section-title' }, t('Permissions')),
-    // A Bot without its own preset may run on another one set in DSH, so its first pick always applies.
-    h(PermissionPicker, { catalog, saved: bot.permission ?? catalog.defaultPreset, repick: bot.permission === undefined, wide: true, onPick: permission => run(actions.updateBot(bot.id, { permission })) }))
+    h(BotPermissionPicker, { bot, roster, actions, run }))
 }
 
 // The current part's turns, speed, cache hits and context, refreshed when a turn starts or ends.

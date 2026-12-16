@@ -10,13 +10,13 @@
 // Session is known to be a Bot chat or a group's own Session — registers a same-name
 // shadow for every command that agent currently sees. The set is kept current on
 // `commands/change`, and a Bot whose agent arrives before its state entry is caught up on
-// the next save. A typed `/name args` in those Sessions then reaches this error
-// result instead of the DSH command.
+// the next save. The native permission picker submits `/permission <preset>`;
+// in a Bot's own chat its shadow saves the choice through the Bot settings path.
 //
 // What it cannot do, by design of the documented API: take the rows out of the `/` menu.
 // The menu rows remain (first-party rows keep their own localized copy; the shadow carries
-// the host descriptor's identity and input hint so the client still claims them); only
-// execution is stopped here. Skills are a separate `/` source and are not touched.
+// the host descriptor's identity and input hint so the client still claims them).
+// Skills are a separate `/` source and are not touched.
 //
 // The whole shield is one module and one switch: `config.commandShield: false` in the
 // host config turns it off, and removing this module (and its MODULES entry in index.js)
@@ -29,10 +29,10 @@ export function install(rt) {
   // the user sees in a group chat.
   // A Bot created moments ago may not be indexed in chatOwners yet when its first agent
   // is created, so also match the Session in the saved state.
-  const botChat = sessionId => Object.values(rt.state?.bots ?? {}).some(bot => rt.chatOf?.(bot.id) === sessionId)
+  const botChat = sessionId => Object.values(rt.state?.bots ?? {}).find(bot => rt.chatOf?.(bot.id) === sessionId)
   const roomChat = sessionId => rt.roomOf?.(sessionId) !== undefined
     || Object.values(rt.state?.rooms ?? {}).some(room => rt.sessionOfRoom?.(room) === sessionId)
-  const covered = sessionId => rt.chatOwners?.has?.(sessionId) === true || roomChat(sessionId) || botChat(sessionId)
+  const covered = sessionId => rt.chatOwners?.has?.(sessionId) === true || roomChat(sessionId) || botChat(sessionId) !== undefined
   const isGroup = sessionId => roomChat(sessionId)
   const refusal = (sessionId, name) => {
     const where = isGroup(sessionId) ? 'a group chat' : "a Bot's chat"
@@ -42,6 +42,30 @@ export function install(rt) {
   const rowCopy = sessionId => isGroup(sessionId)
     ? 'Not available in a group chat — use the group’s own controls'
     : 'Not available in a Bot chat — use the Bot’s own controls'
+  async function botPermission({ agent, rawInput, signal }) {
+    const sessionId = agent.session.id
+    const permission = rawInput.trim()
+    try {
+      await rt.refresh()
+      // Background tasks are also in chatOwners. Only the current private chat
+      // may change the Bot's saved preset, even if the command menu is stale.
+      const bot = botChat(sessionId)
+      if (!bot || isGroup(sessionId)) {
+        return { kind: 'error', text: refusal(sessionId, 'permission') }
+      }
+      if (!permission) {
+        const current = ctx.get('permissionPresets').current(agent.session)
+        return { kind: 'success', text: `Current preset: ${current}` }
+      }
+      const reason = rt.readOnly()
+      if (reason !== undefined) return { kind: 'error', text: reason }
+      signal?.throwIfAborted()
+      await rt.updateBot(bot.id, { permission })
+      return { kind: 'success', text: `Bot permissions: ${permission}` }
+    } catch (error) {
+      return { kind: 'error', text: error?.message ?? String(error) }
+    }
+  }
   // DSH's `commands.list(agent)` returns only descriptor fields (no scope), so an
   // existing command in the exact agent scope surfaces only as this scoped-layer
   // collision error from `CommandLayer` in `@deepseek-ai/dsh-commands`.
@@ -81,12 +105,14 @@ export function install(rt) {
         // Keep the host descriptor's identity and input hint: the client uses them to
         // claim a typed line with arguments and to keep the row's first-party face.
         // Dropping them would leave `/name args` as a plain prompt.
+        const permission = definition.name === 'permission' && definition.definitionId === '@deepseek-ai/dsh-permission-presets'
+          && !shield.wasGroup && botChat(shield.sessionId) !== undefined
         const lift = commands.register({
           name: definition.name,
-          description: rowCopy(shield.sessionId),
+          description: permission ? 'Change this Bot’s permissions' : rowCopy(shield.sessionId),
           ...(definition.definitionId === undefined ? {} : { definitionId: definition.definitionId }),
           ...(definition.input === undefined ? {} : { input: definition.input }),
-          handler: () => ({ kind: 'error', text: refusal(shield.sessionId, definition.name) }),
+          handler: permission ? botPermission : () => ({ kind: 'error', text: refusal(shield.sessionId, definition.name) }),
         })
         if (typeof lift === 'function') shield.lifts.push(lift)
         shield.warned.delete(definition.name)

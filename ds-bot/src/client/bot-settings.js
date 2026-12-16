@@ -24,6 +24,7 @@ import { t } from './i18n.js'
 import { ESCAPE_PRIORITY, useEscape } from './overlay-hooks.js'
 import { Dialog } from './ui/dialog.js'
 import { ApprovalSettings } from './approval-settings.js'
+import { BotPermissionPicker } from './permission-picker.js'
 import { BotConnectors } from './bot-connectors.js'
 import { InlineText, SettingCard as Card, SettingRow, Switch, SwitchRow } from './ui/controls.js'
 
@@ -300,6 +301,8 @@ export function BotSettingsForm({ bot, roster, actions, run, drawer = false }) {
         disabled: readOnly,
         onChange: patch => save(patch),
       })),
+    roster.permissions?.options?.length ? h(Card, { title: t('Permissions') },
+      h('div', { className: 'bt-set-row bt-drawer-permission' }, h(BotPermissionPicker, { bot, roster, actions, run }))) : null,
     h(ApprovalSettings, { target: bot, roster, Card }),
     h(Card, { title: t('Privacy') },
       h(SwitchRow, {

@@ -73,7 +73,7 @@ test('archiving a retired segment releases scoped tools, command shields, capabi
       },
       plugin: (pluginObj) => {
         const fakeCmds = {
-          list: () => [{ name: 'goal' }],
+          list: () => [{ name: 'goal' }, { name: 'permission', definitionId: '@deepseek-ai/dsh-permission-presets' }],
           register: (cmd) => {
             const lift = () => shadowLifts.push(cmd.name)
             return lift
@@ -136,6 +136,7 @@ test('archiving a retired segment releases scoped tools, command shields, capabi
     taskOwners: new Map(),
     own: (obj, key) => (obj && Object.hasOwn(obj, key) ? obj[key] : undefined),
     botOf: id => rt.state.bots[id],
+    isMain: id => rt.state.mainBotIds.includes(id),
     roomOf: () => undefined,
     chatOf: () => (isActive ? 'old-part' : 'new-part'),
     selfOf: id => (id === 'old-part' || id === 'new-part' ? 'bot-1' : undefined),
@@ -182,6 +183,7 @@ test('archiving a retired segment releases scoped tools, command shields, capabi
   assert.ok(disposedTools.includes('test_team_tool'))
   assert.equal(shieldFiberDisposed, true, 'command shield fiber must be disposed on archive')
   assert.ok(shadowLifts.includes('goal'), 'command shadow registrations must be lifted on archive')
+  assert.ok(shadowLifts.includes('permission'), 'the Bot permission handler must be lifted on archive')
   assert.equal(capabilityDisposed, true)
   // Durable UI/chat history & persisted model witness must stay untouched on archive release.
   assert.deepEqual(rt.state.bots['bot-1'].segments, [{ sessionId: 'old-part', endedAt: 100 }])

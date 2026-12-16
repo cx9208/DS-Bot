@@ -20,6 +20,7 @@ DSH 0.2.2-rc.1 没有「把一个 DSH 命令从某个会话的 `/` 菜单里去�
 - 宿主模块 `src/host/agent-commands.js` 在每个 Agent 上挂一个小插件，通过反射（`child.get('commands')`）拿命令服务；直接读 `agent.ctx.commands` 会抛 “cannot get property commands without inject”，所以必须挂在 agent context 下的插件里。不用 `inject: ['commands']`：实测注入只在第一个 Agent 上解析，之后挂的 Agent 拿不到服务；反射 `get` 在所有 Agent 上都能拿到。只有确认这个 Session 是 Bot 私聊或群自己的 room Session 时，才在该 agent 的作用域里给**当前可见的全部命令名**注册同名遮蔽命令。
 - 新建 Bot 的 Agent 可能先于 Bot 的状态条目出现：插件先挂上，等状态保存后再复查一次（`onSaved`），所以新 Bot 的第一条命令也不会漏。
 - 在这些会话里手打 `/name args`：DSH 的 handler 不执行，返回一条明确结果；`/goal` 在群聊里指向群详情里的 Goal。技能（独立的 `/` source）不受影响。
+- 在当前 Bot 私聊中，DSH 原生权限选择器通过 `/permission <preset>` 提交。该命令由 DS Bot 接管，沿用 Bot 设置的权限校验和保存流程，影响该 Bot 的当前会话、后续对话段和继承其权限的群会话。群聊的统一权限仍在群设置中修改。
 - 监听全局 `commands/change`：先 lift 自己的影子再取当前集合重新注册，新增命令也会被遮蔽；影子随 Agent scope 卸载。
 - 整个屏蔽在一个模块、一个开关：宿主 config `commandShield: false` 关掉；删掉这个模块和 `index.js` 的 MODULES 一行即整体退役（DSH 上游打开按会话过滤的 source 后就走这一步）。
 - 客户端 `src/client/command-actions.js` 通过 `ctx.commandUi` 增加 DS Bot 动作行：

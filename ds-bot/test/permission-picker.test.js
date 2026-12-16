@@ -137,6 +137,12 @@ const mountPicker = (initial, repick = false) => {
       option.props.onClick()
       rerender()
     },
+    confirm() {
+      const dialog = findAll(tree, node => node.type?.name === 'Dialog')[0]
+      const button = findAll(dialog.props.footer, node => node.props?.children.includes('Full access'))[0]
+      button.props.onClick()
+      rerender()
+    },
     pressed() {
       openMenu()
       return items().find(button => button.props['aria-checked'])?.props['data-value']
@@ -165,11 +171,23 @@ test('trigger marks danger only when a danger preset is active', () => {
   assert.equal(picker.trigger().props['data-danger'], true)
 })
 
+test('Full access requires confirmation before a request is queued or shown as selected', () => {
+  const picker = mountPicker({ catalog: { options: OPTIONS }, saved: 'workspace-write' })
+  picker.press('danger-full-access')
+  assert.equal(picker.requests.length, 0)
+  assert.equal(picker.trigger().props['data-danger'], undefined)
+  const dialog = findAll(picker.rerender(), node => node.type?.name === 'Dialog')[0]
+  dialog.props.onClose()
+  assert.equal(picker.pressed(), 'workspace-write')
+  assert.equal(picker.requests.length, 0)
+})
+
 // #266: one save in flight; the latest pick wins, a failed request cannot clear it.
 test('a newer pick survives an older request failing', async () => {
   const picker = mountPicker({ catalog: { options: OPTIONS }, saved: 'read-only' })
   picker.press('workspace-write')
   picker.press('danger-full-access')
+  picker.confirm()
   assert.equal(picker.requests.length, 1)
   assert.equal(picker.pressed(), 'danger-full-access')
   picker.requests[0].resolve(false)
@@ -189,6 +207,7 @@ test('a newer pick that fails falls back to what the server saved', async () => 
   const picker = mountPicker({ catalog: { options: OPTIONS }, saved: 'read-only' })
   picker.press('workspace-write')
   picker.press('danger-full-access')
+  picker.confirm()
   picker.requests[0].resolve(true)
   picker.rerender({ saved: 'workspace-write' })
   await picker.flush()
@@ -218,6 +237,7 @@ test('the last remembered pick wins; it is sent once even when it repeats the se
   const picker = mountPicker({ catalog: { options: OPTIONS }, saved: 'read-only' })
   picker.press('workspace-write')
   picker.press('danger-full-access')
+  picker.confirm()
   picker.press('workspace-write')
   assert.equal(picker.requests.length, 1)
   picker.requests[0].resolve(true)

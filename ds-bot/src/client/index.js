@@ -698,6 +698,11 @@ export function apply(ctx) {
     earlierMounted,
     clearPanelYieldOnToggle: true,
     host: {
+      // DSH's native permission picker saves outside our action queue. Read the
+      // latest Bot settings on open instead of waiting for the next roster poll.
+      afterToggleDetails: () => {
+        if (ui.getSnapshot().details) void pull().catch(quietly('refresh Bot details'))
+      },
       requireChangesTurn: true,
       openChanges: (changes, a) => {
         if (openReview === undefined) { a.notice(t('This window cannot open the change review')); return }

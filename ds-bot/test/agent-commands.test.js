@@ -21,8 +21,8 @@ function world({ config = {}, onRegister } = {}) {
     for (const [name, definition] of scoped.get(sessionId) ?? []) map.set(name, definition)
     return map
   }
-  const registerGlobal = (name) => {
-    global.set(name, { name, description: `global ${name}`, handler: () => { dshRuns += 1; return { kind: 'success', text: 'DSH ran' } } })
+  const registerGlobal = (name, definitionId) => {
+    global.set(name, { name, definitionId, description: `global ${name}`, handler: () => { dshRuns += 1; return { kind: 'success', text: 'DSH ran' } } })
     notify()
   }
   const registerScoped = (sessionId, name, handler = () => ({ kind: 'success', text: `scoped ${name}` })) => {
@@ -42,7 +42,7 @@ function world({ config = {}, onRegister } = {}) {
       const rawInput = at === -1 ? '' : line.slice(at)
       const definition = effective(agent.session.id).get(name)
       if (definition === undefined) return undefined
-      return { result: await definition.handler({ rawInput }) }
+      return { result: await definition.handler({ agent, rawInput }) }
     },
   }
   // The child context a plugin mounted under an agent's context gets. The shield reads
@@ -116,6 +116,39 @@ test('the shield shadows every command a Bot sees and refuses a typed command wi
     assert.match(result.text, /DSH \/plan command does not run in a Bot's chat/)
     assert.equal(w.runs(), 0, 'the DSH handler never ran')
   })
+})
+
+test('the native permission picker updates only the current Bot from its own writable chat', async () => {
+  const w = world()
+  const changes = []
+  const bot = { id: 'chief', sessionId: 'part2' }
+  Object.assign(w.rt, {
+    state: { bots: { chief: bot } },
+    chatOf: id => w.rt.state.bots[id].sessionId,
+    refresh: async () => {},
+    readOnly: () => undefined,
+    updateBot: async (id, patch) => { changes.push([id, patch]) },
+  })
+  w.rt.chatOwners.set('part2', 'chief').set('task', 'chief')
+  w.rt.rooms.set('group', { id: 'group' })
+  install(w.rt)
+  w.registerGlobal('permission', '@deepseek-ai/dsh-permission-presets')
+  const chat = w.agent('part2')
+  const task = w.agent('task')
+  const group = w.agent('group')
+  for (const agent of [chat, task, group]) w.emit('agent/created', { agent })
+  const pick = async (agent, preset = 'danger-full-access') => (await w.service.execute(agent, `/permission ${preset}`)).result
+  assert.equal((await pick(chat)).kind, 'success')
+  assert.equal((await pick(chat, 'workspace-write')).kind, 'success')
+  assert.equal((await pick(task)).kind, 'error')
+  assert.equal((await pick(group)).kind, 'error')
+  w.rt.readOnly = () => 'Read only'
+  assert.deepEqual(await pick(chat), { kind: 'error', text: 'Read only' })
+  w.rt.readOnly = () => undefined
+  bot.sessionId = 'part3'
+  assert.equal((await pick(chat)).kind, 'error')
+  assert.deepEqual(changes, [['chief', { permission: 'danger-full-access' }], ['chief', { permission: 'workspace-write' }]])
+  assert.equal(w.runs(), 0)
 })
 
 test('one Bot\u2019s shadow stays out of another Bot\u2019s commands', async () => {
