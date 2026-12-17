@@ -93,6 +93,18 @@ test('turnFailure classifies provider overload on PI_AI_ERROR as SERVER and on L
   )
 })
 
+test('the exact internal MaaS 400001 failure is transient while ordinary 400s stay invalid requests', () => {
+  const failure = {
+    code: 'INVALID_REQUEST',
+    status: 400,
+    message: '400: {"type":"invalid_request_error","message":"Upstream request failed: [400001] The request is invalid: the request was rejected by an internal MaaS component. Please check the request body, required fields, and request format."}',
+  }
+  assert.equal(normalizeFailureCode(failure), 'SERVER')
+  assert.equal(turnFailure(failure).code, 'SERVER')
+  assert.equal(normalizeFailureCode({ ...failure, status: 401 }), 'INVALID_REQUEST')
+  assert.equal(normalizeFailureCode({ code: 'INVALID_REQUEST', status: 400, message: '400: ordinary invalid request' }), 'INVALID_REQUEST')
+})
+
 test('a Bot turn ending with LOCAL_AGENT_BUSY or overload LOCAL_AGENT_ERROR does not set bot.blocked', () => {
   const listeners = new Map()
   const bot = { id: 'b1', name: 'Codex', appliedModel: 'local-codex/gpt-5.4' }

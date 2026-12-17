@@ -144,6 +144,17 @@ for (const spec of [
   })
 }
 
+test('group turn retries the intermittent MaaS 400001 response as a transient server failure', async (t) => {
+  const { attempts, ends } = await runGroupTurn(t, {
+    code: 'INVALID_REQUEST',
+    message: '400: {"type":"invalid_request_error","message":"Upstream request failed: [400001] The request is invalid: the request was rejected by an internal MaaS component. Please check the request body, required fields, and request format."}',
+    status: 400,
+    failures: 1,
+  })
+  assert.deepEqual(ends, ['completed'])
+  assert.equal(attempts, 2)
+})
+
 for (const message of [
   'Invalid parameter: temperature out of range',
   '503/model.json not found',

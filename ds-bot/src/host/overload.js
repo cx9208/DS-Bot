@@ -47,6 +47,12 @@ const CONTENT_MODERATION_CODES = new Set([
 ])
 const GENERIC_REQUEST_CODES = new Set(['INVALID_REQUEST', 'BAD_REQUEST', 'PI_AI_ERROR', 'UNKNOWN'])
 const GENERIC_HTTP_REQUEST_CODE = /^HTTP_(?:400|404|413|422)$/
+const MAAS_INTERNAL_REQUEST = /\[400001\]\s+The request is invalid:\s+the request was rejected by an internal MaaS component\b/i
+
+function isMaaSInternalRequestFailure(error) {
+  const raw = typeof error?.message === 'string' ? error.message.trim() : ''
+  return raw !== '' && MAAS_INTERNAL_REQUEST.test(raw)
+}
 
 const EMBEDDED_HTTP_STATUS = /\b(?:http(?:\/\d(?:\.\d)?)?\s+|status(?:[\s_-]*code)?\s*[:=(]?\s*|(?:error\s*code|returned)\s*[:=(]?\s*)(4\d{2}|5\d{2})(?=$|[\s:,)\]-]|\.(?:\s|$))/i
 
@@ -334,6 +340,10 @@ export function normalizeFailureCode(error) {
   const rawCode = typeof error?.code === 'string' && error.code !== '' ? error.code : 'UNKNOWN'
   const raw = typeof error?.message === 'string' ? error.message.trim() : ''
   const status = httpStatusOfError(error, raw)
+  // Some OpenAI-compatible gateways wrap a transient MaaS validator failure in
+  // HTTP 400. The exact body is stable across providers, while ordinary 400s
+  // remain deterministic request errors and must not be retried.
+  if ((status === undefined || status === 400) && isMaaSInternalRequestFailure(error)) return 'SERVER'
   if (rawCode === 'AUTH' || rawCode === 'HTTP_401' || rawCode === 'HTTP_403'
     || (rawCode === 'UNKNOWN' && (status === 401 || status === 403))) {
     if (status === 403 && CONTENT_POLICY.test(raw)) return 'CONTENT_POLICY'

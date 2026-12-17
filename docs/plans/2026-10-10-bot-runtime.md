@@ -80,7 +80,7 @@
 
 ### 出错停下
 
-模型请求失败时，DSH 的 `dsh-llm-retry` 先在同一轮里按 provider 的 `retryPolicy` 重试；DS Bot 不再自己包一层重试。默认只重试 `EMPTY_RESPONSE`、`RATE_LIMIT`、`SERVER`、`TIMEOUT`、`TRANSPORT`。网关自己的错误（比如 `upstream_error: Upstream request failed`）经 pi-ai 适配器会变成 `PI_AI_ERROR`，默认不重试，一次就停；要重试它，在 profile 的 `cordis.patch.yml` 里给这个 provider 配 `retryPolicy`，把 `PI_AI_ERROR` 加进 `retryableCodes`。重试用完还失败，这一轮才停下，记一条失败，等用户点「重试」；用户最后是从 IM 说的话，那个 IM 会话也会收到提示（见 [IM](2026-11-04-im.md)）。
+模型请求失败时，DSH 的 `dsh-llm-retry` 先在同一轮里按 provider 的 `retryPolicy` 重试；DS Bot 不再自己包一层重试。默认只重试 `EMPTY_RESPONSE`、`RATE_LIMIT`、`SERVER`、`TIMEOUT`、`TRANSPORT`。网关自己的错误（比如 `upstream_error: Upstream request failed`）经 pi-ai 适配器会变成 `PI_AI_ERROR`，默认不重试，一次就停；要重试它，在 profile 的 `cordis.patch.yml` 里给这个 provider 配 `retryPolicy`，把 `PI_AI_ERROR` 加进 `retryableCodes`。上游 MaaS 返回带有 `[400001]` 和 `internal MaaS component` 的特定 400 文案会归为暂时性的 `SERVER`，按同一套 `retryPolicy` 重试，普通 400 参数错误仍然停下。重试用完还失败，这一轮才停下，记一条失败，等用户点「重试」；用户最后是从 IM 说的话，那个 IM 也收到提示（见 [IM](2026-11-04-im.md)）。
 
 ## 不做什么
 
