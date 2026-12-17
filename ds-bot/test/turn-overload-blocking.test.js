@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { isMaaSInternalRequestFailure } from '../src/host/overload.js'
 import { BLOCKING_CODES, install as installTurns, isOverloadFailure, normalizeFailureCode, turnFailure } from '../src/host/turns.js'
 
 test('temporary overload codes are never in BLOCKING_CODES', () => {
@@ -93,14 +94,21 @@ test('turnFailure classifies provider overload on PI_AI_ERROR as SERVER and on L
   )
 })
 
-test('the exact internal MaaS 400001 failure is transient while ordinary 400s stay invalid requests', () => {
+test('the exact internal MaaS 400001 response qualifies for a bounded retry', () => {
   const failure = {
     code: 'INVALID_REQUEST',
     status: 400,
     message: '400: {"type":"invalid_request_error","message":"Upstream request failed: [400001] The request is invalid: the request was rejected by an internal MaaS component. Please check the request body, required fields, and request format."}',
   }
-  assert.equal(normalizeFailureCode(failure), 'SERVER')
-  assert.equal(turnFailure(failure).code, 'SERVER')
+  assert.equal(isMaaSInternalRequestFailure(failure), true)
+  assert.equal(normalizeFailureCode(failure), 'INVALID_REQUEST')
+  for (const code of ['AUTH', 'QUOTA', 'CONTENT_POLICY', 'LOCAL_AGENT_ERROR']) {
+    assert.equal(isMaaSInternalRequestFailure({ ...failure, code }), false)
+  }
+  for (const status of [401, 403, 413, 422]) {
+    assert.equal(isMaaSInternalRequestFailure({ ...failure, status }), false)
+  }
+  assert.equal(isMaaSInternalRequestFailure({ ...failure, message: '400: [400001] invalid tool schema' }), false)
   assert.equal(normalizeFailureCode({ ...failure, status: 401 }), 'INVALID_REQUEST')
   assert.equal(normalizeFailureCode({ code: 'INVALID_REQUEST', status: 400, message: '400: ordinary invalid request' }), 'INVALID_REQUEST')
 })

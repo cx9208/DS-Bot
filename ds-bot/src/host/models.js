@@ -8,7 +8,7 @@ import { serviceOf } from './services.js'
 import { isPrefixReusableCompaction, markPrefixReusableCompaction } from './cache-prefix.js'
 import { isMissingSessionError, ownChatSessions, taskOfSession } from './threads.js'
 import { isOverloadFailure } from './turns.js'
-import { INPUT_CONTENT_BLOCKED, normalizeFailureCode, REQUEST_TOO_LARGE, TOOL_HISTORY_INVALID } from './overload.js'
+import { INPUT_CONTENT_BLOCKED, isMaaSInternalRequestFailure, normalizeFailureCode, REQUEST_TOO_LARGE, TOOL_HISTORY_INVALID } from './overload.js'
 import { displayNameOf } from './provider-presets.js'
 
 const CATALOG_TTL_MS = 10_000
@@ -23,6 +23,7 @@ const ADAPTERS_SYNC_MS = 100
 const ACCOUNT_RECORD = 'deepseek-account-platform/default'
 const MALFORMED_TOOL_CODES = new Set(['MALFORMED_RESPONSE', 'INVALID_TOOL_ARGUMENTS'])
 const TRANSIENT_LLM_CODES = new Set(['TRANSPORT', 'TIMEOUT', ...MALFORMED_TOOL_CODES])
+const MAAS_REQUEST_RETRIES = 1
 const MALFORMED_RETRIES = 2
 const SCHEDULED_REQUEST_RETRIES = 2
 const GROUP_OVERLOAD_RETRIES = 3
@@ -132,6 +133,12 @@ function canRetryPolicy(policy, code, retry) {
   return Array.isArray(policy.retryableCodes) && policy.retryableCodes.includes(code) && retry <= policy.maxRetries
 }
 
+function canRetryMaaSRequest(policy, failure, retry) {
+  return isMaaSInternalRequestFailure(failure) && retry <= MAAS_REQUEST_RETRIES
+    && (policy?.mode === 'always' || (policy?.mode === 'normal' && policy.maxRetries > 0
+      && policy.retryableCodes?.includes('SERVER')))
+}
+
 // Auxiliary calls (memory, learning, handoff, steward, OCR, side chats, browser_task)
 // bypass the agent loop's `agent/request-error` hook, so `dsh-llm-retry` never sees
 // their transport, stream-idle or malformed-response failures. Retry those transient codes on the same
@@ -153,9 +160,11 @@ export async function assembleLlmStream(ctx, options, { signal, backoff, random 
     if (thrown !== undefined) {
       const failure = thrown?.failure ?? { code: thrown?.code, message: thrown?.message || String(thrown) }
       const code = failureCode(failure) ?? thrown?.code
-      if (fused?.aborted || !TRANSIENT_LLM_CODES.has(code)) throw thrown
+      if (fused?.aborted) throw thrown
       const policy = retryPolicyOf(ctx, options.provider)
-      if (!canRetryPolicy(policy, code, retry)) throw thrown
+      if (isMaaSInternalRequestFailure(failure)
+        ? !canRetryMaaSRequest(policy, failure, retry)
+        : !TRANSIENT_LLM_CODES.has(code) || !canRetryPolicy(policy, code, retry)) throw thrown
       const delayMs = retryDelayMs(policy, failure, retry, backoff, random)
       if (delayMs === undefined) throw thrown
       if (!await waitRetryDelay(delayMs, fused)) throw fused?.reason ?? thrown
@@ -165,9 +174,10 @@ export async function assembleLlmStream(ctx, options, { signal, backoff, random 
     if (finish.kind !== 'error' || fused?.aborted) return assembler
     const failure = finish.failure
     const code = failureCode(failure)
-    if (!TRANSIENT_LLM_CODES.has(code)) return assembler
     const policy = retryPolicyOf(ctx, options.provider)
-    if (!canRetryPolicy(policy, code, retry)) return assembler
+    if (isMaaSInternalRequestFailure(failure)
+      ? !canRetryMaaSRequest(policy, failure, retry)
+      : !TRANSIENT_LLM_CODES.has(code) || !canRetryPolicy(policy, code, retry)) return assembler
     const delayMs = retryDelayMs(policy, failure, retry, backoff, random)
     if (delayMs === undefined) return assembler
     if (!await waitRetryDelay(delayMs, fused)) return abortedAssembler({ code: 'ABORTED', message: failure?.message ?? 'aborted' })
@@ -178,6 +188,7 @@ export function install(rt) {
   const { ctx, state } = rt
   const lifetime = new AbortController()
 
+  const maasRetries = new WeakMap()
   const malformedRetries = new WeakMap()
   const alwaysRetries = new WeakMap()
   const groupRetries = new WeakMap()
@@ -484,6 +495,18 @@ export function install(rt) {
     if (!signal?.aborted && (code === INPUT_CONTENT_BLOCKED || code === 'UNSUPPORTED_REASONING_EFFORT' || code === 'LOCAL_AGENT_QUOTA') && rt.isBotSession(agent.id)) return undefined
     const policy = payload.retryPolicy ?? retryPolicyOf(ctx, payload.provider)
     const hadOutputBeforeNext = stepProducedOutput(agent, turn, step)
+    // Own this response's entire retry decision so a broad provider policy cannot
+    // add retries after the single recovery attempt, including in private chats.
+    if (rt.isBotSession(agent.id) && isMaaSInternalRequestFailure(failure)) {
+      const retries = stepBudget(maasRetries, agent, turn, step)
+      if (signal?.aborted || hadOutputBeforeNext || !canRetryMaaSRequest(policy, failure, retries.count + 1)) return undefined
+      const delay = retryDelayMs(policy, failure, retries.count + 1, rt.config?.llmRetryBackoff, Math.random)
+      if (delay === undefined) return undefined
+      retries.count += 1
+      rt.warn?.(`Retrying internal MaaS request rejection for ${agent.id} (turn ${turn}, step ${step}, retry ${retries.count}/${MAAS_REQUEST_RETRIES}, wait ${Math.round(delay)}ms)`)
+      return await waitRetryDelay(delay, signal === undefined ? lifetime.signal : AbortSignal.any([signal, lifetime.signal]))
+        ? { kind: 'retry' } : undefined
+    }
     const silentMs = code === 'TIMEOUT' ? attemptSilenceMs(agent, turn, step) : 0
     if (code === 'TIMEOUT' && !signal?.aborted && rt.isBotSession(agent.id) && silentMs >= streamStallThresholdMs()) {
       const stalls = stepBudget(stallTimeoutRetries, agent, turn, step)

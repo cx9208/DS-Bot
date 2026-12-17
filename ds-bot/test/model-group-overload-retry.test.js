@@ -6,7 +6,7 @@ import { createUserMessage, LlmAdapter, resolveRetryPolicy } from '@deepseek-ai/
 import * as llmRetry from '@deepseek-ai/dsh-llm-retry'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import { ALWAYS_RETRY_MAX } from '../src/host/constants.js'
-import { install as installModels } from '../src/host/models.js'
+import { assembleLlmStream, install as installModels } from '../src/host/models.js'
 
 const fastBackoff = { initialDelayMs: 1, maxDelayMs: 4, jitterRatio: 0 }
 
@@ -144,15 +144,64 @@ for (const spec of [
   })
 }
 
-test('group turn retries the intermittent MaaS 400001 response as a transient server failure', async (t) => {
-  const { attempts, ends } = await runGroupTurn(t, {
-    code: 'INVALID_REQUEST',
-    message: '400: {"type":"invalid_request_error","message":"Upstream request failed: [400001] The request is invalid: the request was rejected by an internal MaaS component. Please check the request body, required fields, and request format."}',
-    status: 400,
-    failures: 1,
+const maasFailure = {
+  code: 'INVALID_REQUEST', status: 400,
+  message: '400: {"type":"invalid_request_error","message":"Upstream request failed: [400001] The request is invalid: the request was rejected by an internal MaaS component. Please check the request body, required fields, and request format."}',
+}
+
+for (const group of [false, true]) {
+  test(`MaaS recovery retries once in ${group ? 'group' : 'private'} chats`, async (t) => {
+    for (const mode of ['normal', 'always']) {
+      const policyConfig = { mode, maxRetries: 5, backoff: fastBackoff }
+      const recovered = await runGroupTurn(t, { ...maasFailure, group, policyConfig, failures: 1 })
+      assert.deepEqual(recovered.ends, ['completed'])
+      assert.equal(recovered.attempts, 2)
+      const persistent = await runGroupTurn(t, { ...maasFailure, group, policyConfig, failures: 10 })
+      assert.deepEqual(persistent.ends, ['error'])
+      assert.equal(persistent.attempts, 2)
+    }
   })
-  assert.deepEqual(ends, ['completed'])
-  assert.equal(attempts, 2)
+}
+
+test('MaaS recovery honors disabled retries, cancellation, and partial output', async (t) => {
+  for (const extra of [
+    { policyConfig: { mode: 'off' } },
+    { policyConfig: { mode: 'normal', maxRetries: 0 } },
+    { policyConfig: { mode: 'normal', retryableCodes: ['TIMEOUT'] } },
+    { emitOutputBeforeError: true },
+    { emitToolCallBeforeError: true },
+    { code: 'INVALID_REQUEST', message: '400: [400001] invalid tool schema' },
+  ]) {
+    const result = await runGroupTurn(t, { ...maasFailure, group: false, failures: 10, ...extra })
+    assert.deepEqual(result.ends, ['error'])
+    assert.equal(result.attempts, 1)
+  }
+  const stopped = await runGroupTurn(t, { ...maasFailure, failures: 10, stopAtAttempt: 1,
+    policyConfig: { mode: 'normal', maxRetries: 5, backoff: { initialDelayMs: 1000, maxDelayMs: 1000, jitterRatio: 0 } },
+  })
+  assert.deepEqual(stopped.ends, ['aborted'])
+  assert.equal(stopped.attempts, 1)
+})
+
+test('auxiliary MaaS responses retry once for thrown and finished errors', async () => {
+  for (const throws of [false, true]) {
+    for (const failures of [1, 10]) {
+      let attempts = 0
+      const ctx = { llm: { async *stream() {
+        attempts += 1
+        if (attempts <= failures) {
+          if (throws) throw Object.assign(new Error(maasFailure.message), { failure: maasFailure })
+          yield { type: 'finish', reason: { kind: 'error', failure: maasFailure } }
+          return
+        }
+        yield { type: 'finish', reason: { kind: 'stop' } }
+      } } }
+      const request = assembleLlmStream(ctx, { provider: 'mock', model: 'mock' }, { backoff: fastBackoff })
+      if (throws && failures > 1) await assert.rejects(request, { message: maasFailure.message })
+      else assert.equal((await request).finish.kind, failures > 1 ? 'error' : 'stop')
+      assert.equal(attempts, 2)
+    }
+  }
 })
 
 for (const message of [
